@@ -5,21 +5,17 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { deployServer as deployServerApi, type ServerResponse, type AgentResponse } from "@/lib/admin-api"
+import { deployServer as deployServerApi, type AgentResponse } from "@/lib/admin-api"
 import { Play, Plus, X, Loader2, CheckCircle } from "lucide-react"
-
-type DeployResourceType = "mcp" | "agent"
 
 interface DeployDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  resourceType: DeployResourceType
-  server?: ServerResponse | null
   agent?: AgentResponse | null
   onDeploySuccess?: () => void
 }
 
-export function DeployDialog({ open, onOpenChange, resourceType, server, agent, onDeploySuccess }: DeployDialogProps) {
+export function DeployDialog({ open, onOpenChange, agent, onDeploySuccess }: DeployDialogProps) {
   const [deploying, setDeploying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -29,17 +25,9 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
   const [runtimeId, setRuntimeId] = useState("")
   const keyInputRef = useRef<HTMLInputElement>(null)
 
-  const name = resourceType === "mcp"
-    ? server?.server.name
-    : agent?.agent.name
-
-  const tag = resourceType === "mcp"
-    ? server?.server.tag
-    : agent?.agent.tag
-
-  const displayName = resourceType === "mcp"
-    ? (server?.server.title || server?.server.name)
-    : agent?.agent.name
+  const name = agent?.agent.name
+  const tag = agent?.agent.tag
+  const displayName = agent?.agent.name
 
   const handleAddConfig = () => {
     if (newKey.trim() && newValue.trim()) {
@@ -69,7 +57,7 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
           tag,
           env: config,
           runtimeId: runtimeId.trim(),
-          resourceType,
+          resourceType: "agent",
         },
         throwOnError: true,
       })
@@ -81,7 +69,7 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
         onDeploySuccess?.()
       }, 1500)
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Failed to deploy ${resourceType === "mcp" ? "server" : "agent"}`)
+      setError(err instanceof Error ? err.message : "Failed to deploy agent")
     } finally {
       setDeploying(false)
     }
@@ -103,10 +91,8 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
     }
   }
 
-  if (resourceType === "mcp" && !server) return null
-  if (resourceType === "agent" && !agent) return null
+  if (!agent) return null
 
-  const resourceLabel = resourceType === "mcp" ? "Server" : "Agent"
   const envCount = Object.keys(config).length
 
   return (
@@ -121,7 +107,7 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
             <span className="mx-1.5 text-muted-foreground/40">&middot;</span>
             <span className="text-xs">{tag}</span>
             <span className="mx-1.5 text-muted-foreground/40">&middot;</span>
-            <span className="text-xs capitalize">{resourceLabel}</span>
+            <span className="text-xs capitalize">Agent</span>
           </DialogDescription>
         </DialogHeader>
 
@@ -163,9 +149,7 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
               <div>
                 <Label className="text-sm">Environment Variables</Label>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {resourceType === "mcp"
-                    ? "Use ARG_ prefix for runtime arguments, HEADER_ for HTTP headers."
-                    : "Set API keys and configuration for the agent."}
+                  Set API keys and configuration for the agent.
                 </p>
               </div>
 
@@ -268,7 +252,7 @@ export function DeployDialog({ open, onOpenChange, resourceType, server, agent, 
                 ) : (
                   <>
                     <Play className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                    Deploy {resourceLabel}
+                    Deploy Agent
                   </>
                 )}
               </Button>
