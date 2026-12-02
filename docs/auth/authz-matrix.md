@@ -55,6 +55,7 @@ Every deployment lifecycle operation — launching, undeploying, cancelling — 
 | Create / update desired state | `PUT /v0/deployments/{name}?namespace={namespace}` | `Read` on `provider:{id}`; `Read` + `Deploy` on target |
 | Delete | `DELETE /v0/deployments/{name}?namespace={namespace}` | `Read` + `Deploy` on target |
 | Logs | `GET /v0/deployments/{name}/logs?namespace={namespace}` | `Read` on target |
+| Chat | `POST /v0/deployments/{name}/chat?namespace={namespace}` | `Read` on target (same gate as Logs; there is no separate invoke verb, so any caller who can read the Deployment can message its agent) |
 
 Agent deployments additionally invoke `Read` on each referenced `plugin:{ref}`, `skill:{ref}`, and `prompt:{ref}` when the runtime adapter resolves the agent's manifest and harness composition before deploying. These reads run under the caller's session (not a system context), so the user triggering the deployment must have `Read` on every referenced plugin, skill, and prompt.
 

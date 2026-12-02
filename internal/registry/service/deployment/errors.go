@@ -35,3 +35,27 @@ func IsUnsupportedDeploymentRuntimeError(err error) bool {
 	var target *UnsupportedDeploymentRuntimeError
 	return errors.As(err, &target)
 }
+
+// UnsupportedDeploymentChatError reports that a runtime's adapter exists but
+// cannot relay chat messages to deployed agents.
+type UnsupportedDeploymentChatError struct {
+	Type string
+}
+
+func (e *UnsupportedDeploymentChatError) Error() string {
+	runtimeType := strings.TrimSpace(e.Type)
+	if runtimeType == "" {
+		runtimeType = "unknown"
+	}
+	return fmt.Sprintf("chat is not supported by the %s runtime", runtimeType)
+}
+
+// DeploymentNotReadyError reports that a deployment is not yet serving, so
+// there is no running workload to talk to.
+type DeploymentNotReadyError struct {
+	Name string
+}
+
+func (e *DeploymentNotReadyError) Error() string {
+	return fmt.Sprintf("deployment %q is not ready", e.Name)
+}

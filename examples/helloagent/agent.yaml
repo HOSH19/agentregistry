@@ -1,0 +1,8 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: helloagent
+spec:
+  description: A friendly sample agent that can roll dice and check for prime numbers
+  source:
+    image: localhost:5001/helloagent:latest

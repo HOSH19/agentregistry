@@ -50,6 +50,28 @@ export type ApplyResultsResponse = {
     results: Array<ApplyResult> | null;
 };
 
+export type ChatInputBody = {
+    /**
+     * Conversation id returned by a previous reply; omit to start a new conversation.
+     */
+    contextId?: string;
+    /**
+     * The user's message to the agent.
+     */
+    message: string;
+};
+
+export type ChatOutputBody = {
+    /**
+     * Conversation id; send it back to continue the conversation.
+     */
+    contextId?: string;
+    /**
+     * The agent's text reply.
+     */
+    reply: string;
+};
+
 export type CommandEntry = {
     allowedTools?: Array<string> | null;
     argumentHint?: string;
@@ -1361,6 +1383,38 @@ export type ApplyDeploymentResponses = {
 };
 
 export type ApplyDeploymentResponse = ApplyDeploymentResponses[keyof ApplyDeploymentResponses];
+
+export type ChatWithDeploymentData = {
+    body: ChatInputBody;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Namespace (internal; defaults to 'default').
+         */
+        namespace?: string;
+    };
+    url: '/v0/deployments/{name}/chat';
+};
+
+export type ChatWithDeploymentErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ChatWithDeploymentError = ChatWithDeploymentErrors[keyof ChatWithDeploymentErrors];
+
+export type ChatWithDeploymentResponses = {
+    /**
+     * OK
+     */
+    200: ChatOutputBody;
+};
+
+export type ChatWithDeploymentResponse = ChatWithDeploymentResponses[keyof ChatWithDeploymentResponses];
 
 export type GetHealthV0Data = {
     body?: never;

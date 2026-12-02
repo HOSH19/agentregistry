@@ -102,6 +102,34 @@ components:
       required:
       - results
       type: object
+    ChatInputBody:
+      additionalProperties: false
+      properties:
+        contextId:
+          description: Conversation id returned by a previous reply; omit to start
+            a new conversation.
+          maxLength: 128
+          type: string
+        message:
+          description: The user's message to the agent.
+          maxLength: 16000
+          minLength: 1
+          type: string
+      required:
+      - message
+      type: object
+    ChatOutputBody:
+      additionalProperties: false
+      properties:
+        contextId:
+          description: Conversation id; send it back to continue the conversation.
+          type: string
+        reply:
+          description: The agent's text reply.
+          type: string
+      required:
+      - reply
+      type: object
     CommandEntry:
       additionalProperties: false
       properties:
@@ -2363,6 +2391,45 @@ paths:
                 $ref: '#/components/schemas/ErrorModel'
           description: Error
       summary: Apply a Deployment (idempotent upsert)
+  /v0/deployments/{name}/chat:
+    post:
+      description: Relays one user message to the Agent a Deployment is running and
+        returns its reply. Only Ready Agent deployments on runtimes that support chat
+        can be messaged.
+      operationId: chat-with-deployment
+      parameters:
+      - description: Namespace (internal; defaults to 'default').
+        explode: false
+        in: query
+        name: namespace
+        schema:
+          description: Namespace (internal; defaults to 'default').
+          type: string
+      - in: path
+        name: name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatInputBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatOutputBody'
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Error
+      summary: Send a message to the agent behind a deployment
   /v0/health:
     get:
       description: Check the health status of the API

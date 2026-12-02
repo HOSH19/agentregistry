@@ -160,6 +160,33 @@ type LogLine struct {
 	Line      string
 }
 
+// DeploymentChatter is an optional adapter capability for runtimes that can
+// relay one user message to a deployed Agent and return its reply. Adapters
+// that cannot support interactive messaging simply do not implement it; the
+// chat endpoint reports that runtime as unsupported.
+type DeploymentChatter interface {
+	Chat(ctx context.Context, in ChatInput) (*ChatResult, error)
+}
+
+// ChatInput is a single user turn addressed to a deployed Agent. The adapter
+// resolver fills Deployment and Runtime; callers supply Message and ContextID.
+type ChatInput struct {
+	Deployment *DeploymentRecord
+	Runtime    *v1alpha1.Runtime
+	// Message is the user's text for this turn.
+	Message string
+	// ContextID continues an earlier conversation. Empty starts a new one.
+	ContextID string
+}
+
+// ChatResult is the agent's reply to one ChatInput.
+type ChatResult struct {
+	// Reply is the agent's text response.
+	Reply string
+	// ContextID identifies the conversation; pass it back to continue it.
+	ContextID string
+}
+
 // DeploymentDiscoverySource is an optional adapter capability for runtimes
 // that can list provider-observed workloads. Implementers MUST NOT write
 // directly to Deployment storage; the discovery controller is the single

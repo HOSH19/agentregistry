@@ -279,6 +279,24 @@ func (c *restClient) listToolServersRaw(ctx context.Context) ([]toolServerRespon
 	return response.Data, nil
 }
 
+// authorize stamps the kagent user identity and, when configured, the bearer
+// token onto an outgoing request.
+func (c *restClient) authorize(ctx context.Context, request *http.Request) error {
+	request.Header.Set("X-User-Id", c.userID)
+	if c.tokenSource == nil {
+		return nil
+	}
+	token, err := c.tokenSource.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("resolve kagent token: %w", err)
+	}
+	if token == "" {
+		return errors.New("resolve kagent token: empty token")
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	return nil
+}
+
 func (c *restClient) doJSON(
 	ctx context.Context,
 	method, path string,
@@ -294,19 +312,11 @@ func (c *restClient) doJSON(
 	if err != nil {
 		return fmt.Errorf("build kagent request: %w", err)
 	}
-	request.Header.Set("X-User-Id", c.userID)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if c.tokenSource != nil {
-		token, err := c.tokenSource.Token(ctx)
-		if err != nil {
-			return fmt.Errorf("resolve kagent token: %w", err)
-		}
-		if token == "" {
-			return errors.New("resolve kagent token: empty token")
-		}
-		request.Header.Set("Authorization", "Bearer "+token)
+	if err := c.authorize(ctx, request); err != nil {
+		return err
 	}
 
 	httpResponse, err := c.httpClient.Do(request)

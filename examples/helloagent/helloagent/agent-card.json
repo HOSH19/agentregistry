@@ -1,0 +1,20 @@
+{
+  "name": "helloagent",
+  "description": "A friendly sample agent that can roll dice and check for prime numbers",
+  "url": "http://localhost:8080",
+  "version": "0.0.1",
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text"],
+  "defaultOutputModes": ["text"],
+  "skills": [
+    {
+      "id": "helloagent",
+      "name": "helloagent",
+      "description": "A friendly sample agent that can roll dice and check for prime numbers",
+      "tags": ["helloagent"]
+    }
+  ]
+}
+

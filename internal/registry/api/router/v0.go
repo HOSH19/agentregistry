@@ -10,6 +10,7 @@ import (
 	mcpregistrycompat "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/mcpregistry"
 	pluginmarketplacecompat "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/pluginmarketplace"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/crud"
+	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentchat"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentlogs"
 	v0health "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/health"
 	v0ping "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/ping"
@@ -52,6 +53,11 @@ type RouteOptions struct {
 	// Apply/Remove side effects are owned by the Deployment controller, not by
 	// CRUD hook wiring.
 	DeploymentLogResolver deploymentlogs.LogResolver
+
+	// DeploymentChatResolver supports the Deployment chat subresource, which
+	// relays a user message to the agent a Deployment runs. nil leaves the route
+	// documented but answering 501.
+	DeploymentChatResolver deploymentchat.ChatResolver
 
 	// PerKindHooks injects per-kind Authorize + ListFilter
 	// callbacks into the generic resource handler. Downstream integrations
@@ -127,6 +133,7 @@ func RegisterRoutes(
 		pathPrefix,
 		opts.Stores,
 		opts.DeploymentLogResolver,
+		opts.DeploymentChatResolver,
 		opts.PerKindHooks,
 		opts.RegistryValidator,
 		opts.Admission,
@@ -202,6 +209,7 @@ func registerKindRoutes(
 	basePrefix string,
 	stores Stores,
 	logResolver deploymentlogs.LogResolver,
+	chatResolver deploymentchat.ChatResolver,
 	perKind crud.PerKindHooks,
 	registryValidator v1alpha1.RegistryValidatorFunc,
 	admission types.Admission,
@@ -230,6 +238,19 @@ func registerKindRoutes(
 			Authorize:   perKind.Authorizers[v1alpha1.KindDeployment],
 		})
 	}
+
+	// Chat is registered unconditionally so it always appears in the generated
+	// OpenAPI spec; with no resolver wired it answers 501. Guard the store so a
+	// missing Deployment store never becomes a typed-nil in the reader interface.
+	chatCfg := deploymentchat.Config{
+		BasePrefix:   basePrefix,
+		ChatResolver: chatResolver,
+		Authorize:    perKind.Authorizers[v1alpha1.KindDeployment],
+	}
+	if store := stores[v1alpha1.KindDeployment]; store != nil {
+		chatCfg.Store = store
+	}
+	deploymentchat.Register(api, chatCfg)
 
 	// Multi-doc YAML batch apply at POST {basePrefix}/apply shares the
 	// same per-kind hook table populated above, so Deployment reconciliation

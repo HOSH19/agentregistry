@@ -10,7 +10,8 @@ import {
 } from "@/lib/admin-api"
 import { toFlatDeployment, type FlatDeployment } from "@/lib/deployment-flat"
 import { Input } from "@/components/ui/input"
-import { Trash2, AlertCircle, Calendar, Server, Bot as BotIcon, Search, X } from "lucide-react"
+import { AgentChatDialog } from "@/components/agent-chat-dialog"
+import { Trash2, AlertCircle, Calendar, Server, Bot as BotIcon, MessageSquare, Search, X } from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -47,6 +48,7 @@ export default function DeployedPage() {
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
   const [serverToRemove, setServerToRemove] = useState<FlatDeployment | null>(null)
+  const [chatTarget, setChatTarget] = useState<FlatDeployment | null>(null)
   const [searchQuery, setSearchQuery] = useState("")
   const [filterRuntime, setFilterRuntime] = useState<string>("all")
   const [filterOrigin, setFilterOrigin] = useState<string>("all")
@@ -244,6 +246,7 @@ export default function DeployedPage() {
                         key={item.id}
                         item={item}
                         onRemove={handleRemove}
+                        onChat={setChatTarget}
                         removing={removing}
                       />
                     ))}
@@ -277,6 +280,11 @@ export default function DeployedPage() {
         </div>
       </div>
 
+      {/* Chat with a deployed agent. Keyed so each deployment gets a fresh conversation. */}
+      {chatTarget && (
+        <AgentChatDialog key={chatTarget.id} deployment={chatTarget} onClose={() => setChatTarget(null)} />
+      )}
+
       {/* Remove Confirmation Dialog */}
       <Dialog open={!!serverToRemove} onOpenChange={(open) => !open && setServerToRemove(null)}>
         <DialogContent onClose={() => setServerToRemove(null)}>
@@ -302,12 +310,16 @@ export default function DeployedPage() {
   )
 }
 
-function DeploymentRow({ item, onRemove, removing }: {
+function DeploymentRow({ item, onRemove, onChat, removing }: {
   item: FlatDeployment
   onRemove: (d: FlatDeployment) => void
+  onChat?: (d: FlatDeployment) => void
   removing: boolean
 }) {
   const isAgent = item.resourceType === 'agent'
+  // Only Ready agents the registry deployed itself can be messaged; discovered
+  // workloads have no registry-recorded runtime identity to relay to.
+  const canChat = isAgent && item.origin === 'managed' && item.status === 'deployed'
   const [showError, setShowError] = useState(false)
   const hasError = Boolean(item.error)
 
@@ -355,6 +367,18 @@ function DeploymentRow({ item, onRemove, removing }: {
             </div>
           )}
         </div>
+
+        {canChat && onChat && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 text-xs shrink-0"
+            onClick={() => onChat(item)}
+          >
+            <MessageSquare className="h-3 w-3" />
+            Chat
+          </Button>
+        )}
 
         {item.origin === 'managed' && (
           <Button

@@ -617,6 +617,7 @@ func buildRouteOptions(
 			Getter:   internaldb.NewGetter(stores),
 		})
 		routeOpts.DeploymentLogResolver = adapterResolver
+		routeOpts.DeploymentChatResolver = adapterResolver
 	}
 
 	return routeOpts

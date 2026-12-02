@@ -60,6 +60,39 @@ func (r *AdapterResolver) Logs(ctx context.Context, deployment *v1alpha1.Deploym
 	return adapter.Logs(ctx, in)
 }
 
+// Chat relays one user message to a deployed Agent and returns its reply.
+//
+// It rejects, before touching the runtime, deployments that do not target an
+// Agent or are not Ready. It returns UnsupportedDeploymentRuntimeError when no
+// adapter matches the runtime and UnsupportedDeploymentChatError when the
+// adapter does not implement types.DeploymentChatter.
+func (r *AdapterResolver) Chat(ctx context.Context, record *types.DeploymentRecord, in types.ChatInput) (*types.ChatResult, error) {
+	if record == nil || record.Deployment == nil {
+		return nil, fmt.Errorf("%w: deployment is required", pkgdb.ErrInvalidInput)
+	}
+	if kind := record.Spec.TargetRef.Kind; kind != v1alpha1.KindAgent {
+		return nil, fmt.Errorf("%w: only Agent deployments can be chatted with, not %q", pkgdb.ErrInvalidInput, kind)
+	}
+	if ready := record.Status.GetCondition("Ready"); ready == nil || ready.Status != v1alpha1.ConditionTrue {
+		return nil, &DeploymentNotReadyError{Name: record.Metadata.Name}
+	}
+	runtime, err := r.resolveRuntime(ctx, record.Deployment)
+	if err != nil {
+		return nil, err
+	}
+	adapter, err := r.resolveAdapter(runtime.Spec.Type)
+	if err != nil {
+		return nil, err
+	}
+	chatter, ok := adapter.(types.DeploymentChatter)
+	if !ok {
+		return nil, &UnsupportedDeploymentChatError{Type: runtime.Spec.Type}
+	}
+	in.Deployment = record
+	in.Runtime = runtime
+	return chatter.Chat(ctx, in)
+}
+
 func (r *AdapterResolver) resolveRuntime(ctx context.Context, deployment *v1alpha1.Deployment) (*v1alpha1.Runtime, error) {
 	if r == nil || r.getter == nil {
 		return nil, fmt.Errorf("%w: deployment adapter resolver getter is nil", pkgdb.ErrInvalidInput)
