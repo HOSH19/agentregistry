@@ -1,11 +1,17 @@
 // Pure logic for the "drop your agent folder" control: locating and parsing an
-// agent project's agent.yaml manifest in the browser. No React in here.
+// agent project's agent.yaml manifest in the browser, and describing the folder
+// as an (unread) image build context. No React in here.
 //
 // SECURITY: only the manifest file is ever read. Everything else in the folder
 // (notably `.env`, which holds API keys) is never opened: for dropped
 // directories only manifest-named entries are even resolved to a File, and for
 // folder-picker FileLists the other files are filtered out by name before any
 // `text()` call can happen.
+//
+// The build context is a *listing* (path + size, obtained by stat-ing files,
+// never by reading them). Each entry carries a lazy `read()` that the caller
+// invokes only after the user confirms the build. Excluded files (see
+// BUILD_EXCLUDES) are never even resolved, so they cannot be uploaded.
 
 import { parseDocument } from "yaml"
 import type { Agent } from "@/lib/api/types.gen"
@@ -16,6 +22,8 @@ export const AGENT_KIND = "Agent"
 export const MANIFEST_MAX_BYTES = 256 * 1024
 /** Accepted manifest file names (compared case-insensitively). */
 export const MANIFEST_NAMES = ["agent.yaml", "agent.yml"] as const
+/** The Dockerfile name required at the top level of a build context. */
+export const DOCKERFILE_NAME = "Dockerfile"
 /** Upper bound on directory entries inspected, so huge trees can't hang the tab. */
 const MAX_DIR_ENTRIES = 10_000
 
@@ -43,6 +51,65 @@ export type ParseResult =
 export type LoadResult = ParseResult & {
   /** True when more than one folder/item was dropped and only the first was used. */
   multipleItems?: boolean
+  /** Listing of the folder for an image build; absent for a lone dropped agent.yaml. */
+  buildContext?: BuildContext
+}
+
+/**
+ * Names (any path segment) that are never uploaded for an image build. Keep in
+ * sync with the server's list. Matching is case-insensitive, which can only
+ * exclude more than the server does.
+ */
+export const BUILD_EXCLUDES = {
+  names: [".env", ".git", "node_modules", "__pycache__", ".venv", "venv", ".DS_Store"],
+  prefixes: [".env."],
+} as const
+/** Build contexts with more files than this are rejected. */
+export const BUILD_MAX_FILES = 5000
+/** Build contexts larger than this (in bytes) are rejected. */
+export const BUILD_MAX_BYTES = 100 * 1024 * 1024
+/** Deepest directory nesting walked, as a guard against symlink loops. */
+const BUILD_MAX_DEPTH = 32
+/** Files stat-ed in parallel while walking a dropped directory. */
+const STAT_BATCH = 16
+
+/** A file of the build context. `read()` is lazy and must only be called after confirmation. */
+export interface BuildFile {
+  /** Forward-slash path relative to the dropped folder, e.g. "src/main.py". */
+  path: string
+  size: number
+  read(): Promise<ArrayBuffer>
+}
+
+export interface BuildContext {
+  /** Files to upload (empty when `error` is set). */
+  files: BuildFile[]
+  fileCount: number
+  totalBytes: number
+  /** A top-level file named exactly `Dockerfile` is present. */
+  hasDockerfile: boolean
+  /** Names of excluded top-level entries that were skipped (e.g. ".env"). */
+  excluded: string[]
+  /** Entries that could not be listed (removed or access denied) and were skipped. */
+  unreadable: number
+  /** Set when the folder cannot be built from the browser (too many/large files). */
+  error?: string
+}
+
+/** True when `name` (a single path segment) must not be uploaded. */
+export function isBuildExcluded(name: string): boolean {
+  const lower = name.toLowerCase()
+  return (
+    BUILD_EXCLUDES.names.some((n) => n.toLowerCase() === lower) ||
+    BUILD_EXCLUDES.prefixes.some((p) => lower.startsWith(p.toLowerCase()))
+  )
+}
+
+/** Human-readable size, e.g. "12.3 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function isManifestName(name: string): boolean {
@@ -206,6 +273,12 @@ function entryToFile(entry: FileSystemFileEntry): Promise<File> {
   return new Promise((resolve, reject) => entry.file(resolve, reject))
 }
 
+/** Resolves only the manifest-named files among a directory's direct children. */
+function manifestFilesFromChildren(children: readonly FileSystemEntry[]): Promise<FolderFile[]> {
+  const manifests = children.filter((c) => c.isFile && isManifestName(c.name))
+  return Promise.all(manifests.map(async (c) => wrapFile(await entryToFile(c as FileSystemFileEntry))))
+}
+
 /**
  * Turns a dropped FileSystemEntry into top-level files. Only the folder's
  * direct children are listed (no recursion), and only manifest-named files are
@@ -217,11 +290,153 @@ export async function filesFromEntry(entry: FileSystemEntry): Promise<FolderFile
     return isManifestName(file.name) ? [wrapFile(file)] : []
   }
   if (entry.isDirectory) {
-    const children = await readAllEntries(entry as FileSystemDirectoryEntry)
-    const manifests = children.filter((c) => c.isFile && isManifestName(c.name))
-    return Promise.all(manifests.map(async (c) => wrapFile(await entryToFile(c as FileSystemFileEntry))))
+    return manifestFilesFromChildren(await readAllEntries(entry as FileSystemDirectoryEntry))
   }
   return []
+}
+
+// --- build context ---------------------------------------------------------
+
+/** Accumulates the build listing and enforces the caps. */
+class BuildCollector {
+  private files: BuildFile[] = []
+  private totalBytes = 0
+  private excluded = new Set<string>()
+  private hasDockerfile = false
+  unreadable = 0
+  error?: string
+
+  get failed(): boolean {
+    return this.error !== undefined
+  }
+
+  markExcluded(topLevelName: string) {
+    this.excluded.add(topLevelName)
+  }
+
+  /** Adds a file by stat only; `read()` stays lazy. Returns false once a cap is hit. */
+  add(path: string, file: File): boolean {
+    if (this.failed) return false
+    if (this.files.length + 1 > BUILD_MAX_FILES) {
+      this.error = `This folder has more than ${BUILD_MAX_FILES} files to upload, which is too many to build from the browser.`
+      return false
+    }
+    if (this.totalBytes + file.size > BUILD_MAX_BYTES) {
+      this.error = `This folder is larger than ${formatBytes(BUILD_MAX_BYTES)} to upload, which is too big to build from the browser.`
+      return false
+    }
+    this.totalBytes += file.size
+    if (path === DOCKERFILE_NAME) this.hasDockerfile = true
+    this.files.push({ path, size: file.size, read: () => file.arrayBuffer() })
+    return true
+  }
+
+  result(): BuildContext {
+    const excluded = [...this.excluded].sort()
+    if (this.error) {
+      return {
+        files: [],
+        fileCount: 0,
+        totalBytes: 0,
+        hasDockerfile: this.hasDockerfile,
+        excluded,
+        unreadable: this.unreadable,
+        error: this.error,
+      }
+    }
+    const files = [...this.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    return {
+      files,
+      fileCount: files.length,
+      totalBytes: this.totalBytes,
+      hasDockerfile: this.hasDockerfile,
+      excluded,
+      unreadable: this.unreadable,
+    }
+  }
+}
+
+/** Walks directory entries recursively, skipping excluded names without descending into them. */
+async function walkEntries(entries: readonly FileSystemEntry[], prefix: string, depth: number, c: BuildCollector): Promise<void> {
+  const fileEntries: FileSystemFileEntry[] = []
+  const dirEntries: FileSystemDirectoryEntry[] = []
+  for (const e of entries) {
+    if (isBuildExcluded(e.name)) {
+      if (prefix === "") c.markExcluded(e.name)
+    } else if (e.isFile) {
+      fileEntries.push(e as FileSystemFileEntry)
+    } else if (e.isDirectory) {
+      dirEntries.push(e as FileSystemDirectoryEntry)
+    }
+  }
+
+  for (let i = 0; i < fileEntries.length && !c.failed; i += STAT_BATCH) {
+    const batch = fileEntries.slice(i, i + STAT_BATCH)
+    // entry.file() only stats the file (yields a File handle); contents are not read.
+    const settled = await Promise.allSettled(batch.map((f) => entryToFile(f)))
+    settled.forEach((r, idx) => {
+      if (r.status === "fulfilled") c.add(`${prefix}${batch[idx].name}`, r.value)
+      else c.unreadable++
+    })
+  }
+
+  for (const dir of dirEntries) {
+    if (c.failed) return
+    if (depth >= BUILD_MAX_DEPTH) {
+      c.unreadable++
+      continue
+    }
+    let children: FileSystemEntry[]
+    try {
+      children = await readAllEntries(dir)
+    } catch {
+      c.unreadable++
+      continue
+    }
+    await walkEntries(children, `${prefix}${dir.name}/`, depth + 1, c)
+  }
+}
+
+/**
+ * Lists a dropped folder's direct children (and, recursively, their contents)
+ * as a build context. Excluded entries are never resolved or descended into;
+ * no file content is read.
+ */
+export async function buildContextFromEntries(children: readonly FileSystemEntry[]): Promise<BuildContext> {
+  const collector = new BuildCollector()
+  await walkEntries(children, "", 0, collector)
+  return collector.result()
+}
+
+/**
+ * Lists the files of a folder picked with `<input webkitdirectory>` as a build
+ * context (the first path segment, the folder itself, is stripped). Returns
+ * undefined when the files carry no relative paths (i.e. no folder was chosen).
+ */
+export function buildContextFromFileList(list: FileList | File[]): BuildContext | undefined {
+  const collector = new BuildCollector()
+  let sawRelativePath = false
+  for (const file of Array.from(list)) {
+    const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath
+    if (!rel) continue
+    sawRelativePath = true
+    const segments = rel.split("/").slice(1)
+    if (segments.length === 0) continue
+    if (segments.some(isBuildExcluded)) {
+      if (isBuildExcluded(segments[0])) collector.markExcluded(segments[0])
+      continue
+    }
+    if (!collector.add(segments.join("/"), file)) break
+  }
+  return sawRelativePath ? collector.result() : undefined
+}
+
+/** Reads the manifest and lists the build context from a `webkitdirectory` FileList. */
+export async function loadManifestFromFileList(list: FileList | File[]): Promise<LoadResult> {
+  const manifest = await loadManifestFromFiles(filesFromFileList(list))
+  if (!manifest.ok) return manifest
+  const buildContext = buildContextFromFileList(list)
+  return buildContext ? { ...manifest, buildContext } : manifest
 }
 
 /**
@@ -239,8 +454,13 @@ export function loadManifestFromDataTransfer(dt: DataTransfer): Promise<LoadResu
 
   return (async (): Promise<LoadResult> => {
     let files: FolderFile[]
+    // Direct children of a dropped directory (listed once, reused for the build context).
+    let listedChildren: FileSystemEntry[] | undefined
     try {
-      if (entry) {
+      if (entry?.isDirectory) {
+        listedChildren = await readAllEntries(entry as FileSystemDirectoryEntry)
+        files = await manifestFilesFromChildren(listedChildren)
+      } else if (entry) {
         files = await filesFromEntry(entry)
       } else if (fallbackFiles.length > 0) {
         // Browsers without webkitGetAsEntry: a dropped folder shows up as an
@@ -262,7 +482,11 @@ export function loadManifestFromDataTransfer(dt: DataTransfer): Promise<LoadResu
     if (entry?.isFile && files.length === 0) {
       return { ok: false, error: "The dropped file is not named agent.yaml (or agent.yml).", multipleItems }
     }
-    return { ...(await loadManifestFromFiles(files)), multipleItems }
+    const manifest = await loadManifestFromFiles(files)
+    if (!manifest.ok || !listedChildren) return { ...manifest, multipleItems }
+    // Stat-only listing of the folder for an optional image build.
+    const buildContext = await buildContextFromEntries(listedChildren)
+    return { ...manifest, multipleItems, buildContext }
   })()
 }
 

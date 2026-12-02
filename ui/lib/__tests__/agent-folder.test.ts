@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  BUILD_EXCLUDES,
+  BUILD_MAX_BYTES,
+  BUILD_MAX_FILES,
   MANIFEST_MAX_BYTES,
+  buildContextFromEntries,
+  buildContextFromFileList,
+  isBuildExcluded,
+  loadManifestFromFileList,
   findManifest,
   filesFromEntry,
   filesFromFileList,
@@ -239,5 +246,307 @@ describe("describeError", () => {
     ["unknown", {}, "fallback"],
   ])("%s", (_n, err, want) => {
     expect(describeError(err, "fallback")).toBe(want)
+  })
+})
+
+// --- build context ---------------------------------------------------------
+
+function stub(name: string, content = "", size = content.length) {
+  const file = new File([content], name)
+  if (size !== content.length) Object.defineProperty(file, "size", { value: size })
+  const text = vi.spyOn(file, "text")
+  const arrayBuffer = vi.spyOn(file, "arrayBuffer")
+  const fileFn = vi.fn((ok: (f: File) => void) => ok(file))
+  return {
+    entry: { isFile: true, isDirectory: false, name, file: fileFn } as unknown as FileSystemEntry,
+    file,
+    fileFn,
+    text,
+    arrayBuffer,
+  }
+}
+
+/** A directory whose readEntries returns `children` in batches of `batchSize`, then []. */
+function batchedDir(name: string, children: FileSystemEntry[], batchSize = 2) {
+  const createReader = vi.fn(() => {
+    let i = 0
+    return {
+      readEntries: (ok: (e: FileSystemEntry[]) => void) => {
+        const batch = children.slice(i, i + batchSize)
+        i += batchSize
+        ok(batch)
+      },
+    }
+  })
+  return { entry: { isFile: false, isDirectory: true, name, createReader } as unknown as FileSystemEntry, createReader }
+}
+
+function deniedDir(name: string) {
+  const createReader = vi.fn(() => ({
+    readEntries: (_ok: unknown, fail: (e: unknown) => void) => fail(new Error("denied")),
+  }))
+  return { entry: { isFile: false, isDirectory: true, name, createReader } as unknown as FileSystemEntry, createReader }
+}
+
+function deniedFile(name: string) {
+  const file = vi.fn((_ok: unknown, fail: (e: unknown) => void) => fail(new Error("gone")))
+  return { entry: { isFile: true, isDirectory: false, name, file } as unknown as FileSystemEntry, file }
+}
+
+function dropOf(root: FileSystemEntry) {
+  return { items: [{ kind: "file", webkitGetAsEntry: () => root }], files: [] } as unknown as DataTransfer
+}
+
+describe("isBuildExcluded", () => {
+  it.each([
+    [".env", true],
+    [".env.local", true],
+    [".env.production", true],
+    [".ENV", true],
+    [".git", true],
+    ["node_modules", true],
+    ["__pycache__", true],
+    [".venv", true],
+    ["venv", true],
+    [".DS_Store", true],
+    [".envrc", false],
+    ["env", false],
+    ["environment.py", false],
+    ["Dockerfile", false],
+    [".gitignore", false],
+    ["main.py", false],
+  ])("%s -> %s", (name, want) => {
+    expect(isBuildExcluded(name)).toBe(want)
+  })
+
+  it("is defined by one exported constant", () => {
+    expect(BUILD_EXCLUDES.names).toEqual([".env", ".git", "node_modules", "__pycache__", ".venv", "venv", ".DS_Store"])
+    expect(BUILD_EXCLUDES.prefixes).toEqual([".env."])
+  })
+})
+
+describe("buildContextFromEntries", () => {
+  it("lists files recursively and never descends into or resolves excluded entries", async () => {
+    const dockerfile = stub("Dockerfile", "FROM scratch")
+    const manifest = stub("agent.yaml", VALID)
+    const main = stub("main.py", "print(1)")
+    const util = stub("util.py", "x = 1")
+    const env = stub(".env", "SECRET=1")
+    const envLocal = stub(".env.local", "SECRET=2")
+    const dsStore = stub(".DS_Store", "x")
+    const pkg = stub("index.js", "x")
+    const nodeModules = batchedDir("node_modules", [pkg.entry])
+    const gitDir = batchedDir(".git", [stub("HEAD", "ref").entry])
+    const pycache = batchedDir("__pycache__", [stub("a.pyc", "x").entry])
+    const nestedEnv = stub(".env", "NESTED=1")
+    const srcDir = batchedDir("src", [main.entry, util.entry, nestedEnv.entry, batchedDir("node_modules", [stub("x.js", "x").entry]).entry])
+
+    const ctx = await buildContextFromEntries([
+      dockerfile.entry,
+      env.entry,
+      envLocal.entry,
+      nodeModules.entry,
+      gitDir.entry,
+      pycache.entry,
+      dsStore.entry,
+      manifest.entry,
+      srcDir.entry,
+    ])
+
+    expect(ctx.files.map((f) => f.path)).toEqual(["Dockerfile", "agent.yaml", "src/main.py", "src/util.py"])
+    expect(ctx.files.map((f) => f.size)).toEqual([12, VALID.length, 8, 5])
+    expect(ctx.fileCount).toBe(4)
+    expect(ctx.totalBytes).toBe(12 + VALID.length + 8 + 5)
+    expect(ctx.hasDockerfile).toBe(true)
+    expect(ctx.excluded).toEqual([".DS_Store", ".env", ".env.local", ".git", "__pycache__", "node_modules"])
+    expect(ctx.error).toBeUndefined()
+    expect(ctx.unreadable).toBe(0)
+
+    // Excluded entries are never resolved, listed or descended into.
+    for (const e of [env, envLocal, dsStore, nestedEnv]) expect(e.fileFn).not.toHaveBeenCalled()
+    for (const d of [nodeModules, gitDir, pycache]) expect(d.createReader).not.toHaveBeenCalled()
+    expect(pkg.fileFn).not.toHaveBeenCalled()
+  })
+
+  it("never reads file contents while listing", async () => {
+    const a = stub("Dockerfile", "FROM scratch")
+    const b = stub("lib/x.py", "x")
+    const lib = batchedDir("lib", [b.entry])
+    await buildContextFromEntries([a.entry, lib.entry])
+    for (const s of [a, b]) {
+      expect(s.text).not.toHaveBeenCalled()
+      expect(s.arrayBuffer).not.toHaveBeenCalled()
+    }
+  })
+
+  it("read() lazily reads exactly that file", async () => {
+    const a = stub("Dockerfile", "FROM scratch")
+    const b = stub("main.py", "print(1)")
+    const ctx = await buildContextFromEntries([a.entry, b.entry])
+    const buf = await ctx.files[0].read()
+    expect(new TextDecoder().decode(buf)).toBe("FROM scratch")
+    expect(a.arrayBuffer).toHaveBeenCalledTimes(1)
+    expect(b.arrayBuffer).not.toHaveBeenCalled()
+  })
+
+  it("loops over readEntries batches until empty", async () => {
+    const children = Array.from({ length: 7 }, (_, i) => stub(`f${i}.txt`, "x").entry)
+    const dir = batchedDir("deep", children, 3)
+    const ctx = await buildContextFromEntries([stub("Dockerfile", "x").entry, dir.entry])
+    expect(ctx.fileCount).toBe(8)
+    expect(ctx.files.map((f) => f.path)).toContain("deep/f6.txt")
+  })
+
+  it("detects hasDockerfile only for a top-level file named Dockerfile", async () => {
+    const nested = batchedDir("sub", [stub("Dockerfile", "x").entry])
+    expect((await buildContextFromEntries([nested.entry, stub("main.py", "x").entry])).hasDockerfile).toBe(false)
+    expect((await buildContextFromEntries([stub("dockerfile", "x").entry])).hasDockerfile).toBe(false)
+    expect((await buildContextFromEntries([stub("Dockerfile", "x").entry])).hasDockerfile).toBe(true)
+  })
+
+  it("skips entries that were removed or denied and counts them", async () => {
+    const ok = stub("Dockerfile", "x")
+    const gone = deniedFile("gone.txt")
+    const denied = deniedDir("private")
+    const ctx = await buildContextFromEntries([ok.entry, gone.entry, denied.entry])
+    expect(ctx.files.map((f) => f.path)).toEqual(["Dockerfile"])
+    expect(ctx.unreadable).toBe(2)
+    expect(ctx.error).toBeUndefined()
+  })
+
+  it(`reports an error above ${BUILD_MAX_FILES} files and drops the listing`, async () => {
+    const entries = Array.from({ length: BUILD_MAX_FILES + 1 }, (_, i) => stub(`f${i}`, "").entry)
+    const ctx = await buildContextFromEntries(entries)
+    expect(ctx.error).toMatch(/more than 5000 files/)
+    expect(ctx.files).toEqual([])
+  })
+
+  it(`accepts exactly ${BUILD_MAX_FILES} files`, async () => {
+    const entries = Array.from({ length: BUILD_MAX_FILES }, (_, i) => stub(`f${i}`, "").entry)
+    const ctx = await buildContextFromEntries(entries)
+    expect(ctx.error).toBeUndefined()
+    expect(ctx.fileCount).toBe(BUILD_MAX_FILES)
+  })
+
+  it("reports an error above 100 MiB in total", async () => {
+    const half = BUILD_MAX_BYTES / 2
+    const ctx = await buildContextFromEntries([
+      stub("Dockerfile", "x").entry,
+      stub("a.bin", "", half).entry,
+      stub("b.bin", "", half).entry,
+    ])
+    expect(ctx.error).toMatch(/larger than 100\.0 MB/)
+    expect(ctx.files).toEqual([])
+  })
+
+  it("accepts exactly 100 MiB", async () => {
+    const ctx = await buildContextFromEntries([stub("a.bin", "", BUILD_MAX_BYTES / 2).entry, stub("b.bin", "", BUILD_MAX_BYTES / 2).entry])
+    expect(ctx.error).toBeUndefined()
+    expect(ctx.totalBytes).toBe(BUILD_MAX_BYTES)
+  })
+})
+
+describe("buildContextFromFileList", () => {
+  function picked(path: string, content = "x") {
+    const f = fakeFile(path, content)
+    return { ...f, arrayBuffer: vi.spyOn(f.file, "arrayBuffer") }
+  }
+
+  it("strips the folder name, applies exclusions and never reads content", () => {
+    const files = [
+      picked("proj/Dockerfile", "FROM scratch"),
+      picked("proj/agent.yaml", VALID),
+      picked("proj/src/main.py"),
+      picked("proj/.env", "SECRET=1"),
+      picked("proj/.env.local", "SECRET=2"),
+      picked("proj/node_modules/pkg/index.js"),
+      picked("proj/src/__pycache__/a.pyc"),
+      picked("proj/.git/HEAD"),
+    ]
+    const ctx = buildContextFromFileList(files.map((f) => f.file))!
+    expect(ctx.files.map((f) => f.path)).toEqual(["Dockerfile", "agent.yaml", "src/main.py"])
+    expect(ctx.hasDockerfile).toBe(true)
+    expect(ctx.excluded).toEqual([".env", ".env.local", ".git", "node_modules"])
+    for (const f of files) {
+      expect(f.text).not.toHaveBeenCalled()
+      expect(f.arrayBuffer).not.toHaveBeenCalled()
+    }
+  })
+
+  it("applies the file count cap", () => {
+    const files = Array.from({ length: BUILD_MAX_FILES + 1 }, (_, i) => fakeFile(`proj/f${i}`, "").file)
+    expect(buildContextFromFileList(files)?.error).toMatch(/more than 5000 files/)
+  })
+
+  it("returns undefined without relative paths", () => {
+    expect(buildContextFromFileList([new File(["x"], "agent.yaml")])).toBeUndefined()
+  })
+
+  it("loadManifestFromFileList returns manifest and context, reading only the manifest", async () => {
+    const manifest = picked("proj/agent.yaml", VALID)
+    const env = picked("proj/.env", "SECRET=1")
+    const docker = picked("proj/Dockerfile", "FROM scratch")
+    const res = await loadManifestFromFileList([manifest.file, env.file, docker.file])
+    expect(res.ok).toBe(true)
+    expect(res.buildContext?.hasDockerfile).toBe(true)
+    expect(manifest.text).toHaveBeenCalledTimes(1)
+    expect(env.text).not.toHaveBeenCalled()
+    expect(env.arrayBuffer).not.toHaveBeenCalled()
+    expect(docker.text).not.toHaveBeenCalled()
+    expect(docker.arrayBuffer).not.toHaveBeenCalled()
+  })
+})
+
+describe("loadManifestFromDataTransfer build context", () => {
+  it("adds a stat-only build context for a dropped folder", async () => {
+    const manifest = stub("agent.yaml", VALID)
+    const docker = stub("Dockerfile", "FROM scratch")
+    const env = stub(".env", "OPENAI_API_KEY=secret")
+    const main = stub("main.py", "print(1)")
+    const root = batchedDir("helloagent", [env.entry, docker.entry, manifest.entry, batchedDir("src", [main.entry]).entry])
+
+    const res = await loadManifestFromDataTransfer(dropOf(root.entry))
+    expect(res.ok).toBe(true)
+    expect(res.buildContext).toMatchObject({ fileCount: 3, hasDockerfile: true, excluded: [".env"] })
+    expect(res.buildContext?.files.map((f) => f.path)).toEqual(["Dockerfile", "agent.yaml", "src/main.py"])
+    // The top-level directory is listed once and reused.
+    expect(root.createReader).toHaveBeenCalledTimes(1)
+
+    // Preview time: only the manifest was read; nothing else was even read lazily.
+    expect(manifest.text).toHaveBeenCalledTimes(1)
+    for (const s of [docker, env, main]) {
+      expect(s.text).not.toHaveBeenCalled()
+      expect(s.arrayBuffer).not.toHaveBeenCalled()
+    }
+    expect(env.fileFn).not.toHaveBeenCalled()
+
+    // Even packing every listed file never touches .env.
+    for (const f of res.buildContext!.files) await f.read()
+    expect(env.arrayBuffer).not.toHaveBeenCalled()
+    expect(env.text).not.toHaveBeenCalled()
+    expect(docker.arrayBuffer).toHaveBeenCalledTimes(1)
+    expect(main.arrayBuffer).toHaveBeenCalledTimes(1)
+  })
+
+  it("has no build context for a lone dropped agent.yaml", async () => {
+    const res = await loadManifestFromDataTransfer(dropOf(stub("agent.yaml", VALID).entry))
+    expect(res.ok).toBe(true)
+    expect(res.buildContext).toBeUndefined()
+  })
+
+  it("has no build context when the manifest is missing or invalid", async () => {
+    const missing = await loadManifestFromDataTransfer(dropOf(batchedDir("p", [stub("Dockerfile", "x").entry]).entry))
+    expect(missing.ok).toBe(false)
+    expect(missing.buildContext).toBeUndefined()
+    const invalid = await loadManifestFromDataTransfer(dropOf(batchedDir("p", [stub("agent.yaml", "kind: [").entry]).entry))
+    expect(invalid.ok).toBe(false)
+    expect(invalid.buildContext).toBeUndefined()
+  })
+
+  it("still registers when the folder is too big to build", async () => {
+    const entries = [stub("agent.yaml", VALID).entry, ...Array.from({ length: BUILD_MAX_FILES + 1 }, (_, i) => stub(`f${i}`, "").entry)]
+    const res = await loadManifestFromDataTransfer(dropOf(batchedDir("p", entries, 1000).entry))
+    expect(res.ok).toBe(true)
+    expect(res.buildContext?.error).toMatch(/too many/)
   })
 })
