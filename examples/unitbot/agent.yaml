@@ -1,0 +1,8 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: unitbot
+spec:
+  description: A helpful agent that converts between units of length, weight and temperature
+  source:
+    image: localhost:5001/unitbot:latest

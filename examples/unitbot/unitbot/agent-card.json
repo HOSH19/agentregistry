@@ -1,0 +1,20 @@
+{
+  "name": "unitbot",
+  "description": "A helpful agent that converts between units of length, weight and temperature",
+  "url": "http://localhost:8080",
+  "version": "0.0.1",
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text"],
+  "defaultOutputModes": ["text"],
+  "skills": [
+    {
+      "id": "unitbot",
+      "name": "unitbot",
+      "description": "A helpful agent that converts between units of length, weight and temperature",
+      "tags": ["unitbot"]
+    }
+  ]
+}
+
