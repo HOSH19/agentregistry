@@ -47,6 +47,16 @@ export function DeployDialog({ open, onOpenChange, agent, onDeploySuccess }: Dep
   const handleDeploy = async () => {
     if (!name || !tag || !runtimeId.trim()) return
 
+    // Include a variable that was typed but not yet added with the + button;
+    // otherwise it would be dropped silently and the agent would miss its API key.
+    const pendingKey = newKey.trim()
+    const pendingValue = newValue.trim()
+    if (!!pendingKey !== !!pendingValue) {
+      setError("Finish the environment variable (name and value), or clear both fields, before deploying.")
+      return
+    }
+    const env = pendingKey ? { ...config, [pendingKey]: pendingValue } : config
+
     try {
       setDeploying(true)
       setError(null)
@@ -55,7 +65,7 @@ export function DeployDialog({ open, onOpenChange, agent, onDeploySuccess }: Dep
         body: {
           serverName: name,
           tag,
-          env: config,
+          env,
           runtimeId: runtimeId.trim(),
           resourceType: "agent",
         },
@@ -149,7 +159,7 @@ export function DeployDialog({ open, onOpenChange, agent, onDeploySuccess }: Dep
               <div>
                 <Label className="text-sm">Environment Variables</Label>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Set API keys and configuration for the agent.
+                  Set API keys and configuration for the agent. Press Enter or + to add each one.
                 </p>
               </div>
 
