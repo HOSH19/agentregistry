@@ -200,6 +200,7 @@ func App(ctx context.Context, opts ...types.AppOptions) error {
 	perKindHooks := crudPerKindHooks(options)
 	wireSecretService(&perKindHooks, stores, secretStore)
 	routeOpts := buildRouteOptions(options, stores, deploymentAdapters, perKindHooks)
+	wireImageBuild(routeOpts, cfg, authz)
 
 	// Initialize HTTP server
 	baseServer, err := api.NewServer(cfg, metrics, versionInfo, options.UIHandler, authnProvider, routeOpts, options.OpenAPISchemaNamer)

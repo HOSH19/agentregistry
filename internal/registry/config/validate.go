@@ -16,5 +16,16 @@ func Validate(cfg *Config) error {
 	if cfg.ControllerRetentionPruneBatchLimit < 0 {
 		return fmt.Errorf("controller retention prune batch limit must be non-negative")
 	}
+	if cfg.ImageBuildEnabled {
+		if cfg.ImageBuildMaxContextMB <= 0 {
+			return fmt.Errorf("image build max context size must be positive")
+		}
+		if cfg.ImageBuildTimeout <= 0 {
+			return fmt.Errorf("image build timeout must be positive")
+		}
+		if cfg.ImageBuildDockerSocket == "" {
+			return fmt.Errorf("image build docker socket must not be empty")
+		}
+	}
 	return nil
 }

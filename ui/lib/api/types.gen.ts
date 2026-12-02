@@ -230,6 +230,45 @@ export type HooksField = {
     Raw: unknown;
 };
 
+export type ImageBuildConfigBody = {
+    /**
+     * Whether server-side image builds are enabled on this server.
+     */
+    enabled: boolean;
+};
+
+export type ImageBuildStartedBody = {
+    /**
+     * Build id; poll GET /image-builds/{id}.
+     */
+    id: string;
+    /**
+     * Image reference being built.
+     */
+    image: string;
+    phase: 'building' | 'pushing' | 'done';
+    status: 'running' | 'succeeded' | 'failed';
+};
+
+export type ImageBuildStatusBody = {
+    /**
+     * Failure reason when status is failed.
+     */
+    error?: string;
+    id: string;
+    image: string;
+    /**
+     * Build/push output from the requested offset.
+     */
+    log: string;
+    /**
+     * Offset to pass as 'since' on the next poll.
+     */
+    nextOffset: number;
+    phase: 'building' | 'pushing' | 'done';
+    status: 'running' | 'succeeded' | 'failed';
+};
+
 export type LspServerEntry = {
     args?: Array<string> | null;
     command: string;
@@ -1440,6 +1479,133 @@ export type GetHealthV0Responses = {
 };
 
 export type GetHealthV0Response = GetHealthV0Responses[keyof GetHealthV0Responses];
+
+export type StartImageBuildData = {
+    body: Blob | File;
+    path?: never;
+    query?: {
+        /**
+         * Image reference to build and push, e.g. localhost:5001/helloagent:latest.
+         */
+        image?: string;
+    };
+    url: '/v0/image-builds';
+};
+
+export type StartImageBuildErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorModel;
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Conflict
+     */
+    409: ErrorModel;
+    /**
+     * Request Entity Too Large
+     */
+    413: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Not Implemented
+     */
+    501: ErrorModel;
+};
+
+export type StartImageBuildError = StartImageBuildErrors[keyof StartImageBuildErrors];
+
+export type StartImageBuildResponses = {
+    /**
+     * Accepted
+     */
+    202: ImageBuildStartedBody;
+};
+
+export type StartImageBuildResponse = StartImageBuildResponses[keyof StartImageBuildResponses];
+
+export type GetImageBuildData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Byte offset into the log to start from.
+         */
+        since?: number;
+    };
+    url: '/v0/image-builds/{id}';
+};
+
+export type GetImageBuildErrors = {
+    /**
+     * Forbidden
+     */
+    403: ErrorModel;
+    /**
+     * Not Found
+     */
+    404: ErrorModel;
+    /**
+     * Unprocessable Entity
+     */
+    422: ErrorModel;
+    /**
+     * Internal Server Error
+     */
+    500: ErrorModel;
+    /**
+     * Not Implemented
+     */
+    501: ErrorModel;
+};
+
+export type GetImageBuildError = GetImageBuildErrors[keyof GetImageBuildErrors];
+
+export type GetImageBuildResponses = {
+    /**
+     * OK
+     */
+    200: ImageBuildStatusBody;
+};
+
+export type GetImageBuildResponse = GetImageBuildResponses[keyof GetImageBuildResponses];
+
+export type GetImageBuildConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v0/image-builds/config';
+};
+
+export type GetImageBuildConfigErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetImageBuildConfigError = GetImageBuildConfigErrors[keyof GetImageBuildConfigErrors];
+
+export type GetImageBuildConfigResponses = {
+    /**
+     * OK
+     */
+    200: ImageBuildConfigBody;
+};
+
+export type GetImageBuildConfigResponse = GetImageBuildConfigResponses[keyof GetImageBuildConfigResponses];
 
 export type ListMcpserversData = {
     body?: never;

@@ -78,6 +78,22 @@ type Config struct {
 	// discovery polls may omit a discovered Deployment before it is deleted.
 	ControllerDiscoveryDeleteAfterMisses int `env:"CONTROLLER_DISCOVERY_DELETE_AFTER_MISSES" envDefault:"5"`
 
+	// Image build (LOCAL DEVELOPMENT ONLY)
+	//
+	// ImageBuildEnabled turns on /v0/image-builds, which lets a registry admin
+	// upload a Docker build context that the server builds and pushes through the
+	// host Docker daemon (reached over ImageBuildDockerSocket). Mounting the
+	// Docker socket gives the server root-equivalent control of the host, so the
+	// feature is OFF by default and must never be enabled on shared or
+	// production deployments.
+	ImageBuildEnabled bool `env:"IMAGE_BUILD_ENABLED" envDefault:"false"`
+	// ImageBuildDockerSocket is the unix socket of the Docker daemon.
+	ImageBuildDockerSocket string `env:"IMAGE_BUILD_DOCKER_SOCKET" envDefault:"/var/run/docker.sock"`
+	// ImageBuildMaxContextMB caps the uploaded build context size in MiB.
+	ImageBuildMaxContextMB int `env:"IMAGE_BUILD_MAX_CONTEXT_MB" envDefault:"100"`
+	// ImageBuildTimeout bounds a single build+push.
+	ImageBuildTimeout time.Duration `env:"IMAGE_BUILD_TIMEOUT" envDefault:"20m"`
+
 	// SkipMigrations gates the server's Postgres migrator at startup.
 	// Set true when migrations are applied out-of-band (e.g. by
 	// `arctl db migrate up` from CI/CD ahead of the rollout).

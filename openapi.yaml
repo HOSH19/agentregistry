@@ -429,6 +429,79 @@ components:
       - Events
       - Raw
       type: object
+    ImageBuildConfigBody:
+      additionalProperties: false
+      properties:
+        enabled:
+          description: Whether server-side image builds are enabled on this server.
+          type: boolean
+      required:
+      - enabled
+      type: object
+    ImageBuildStartedBody:
+      additionalProperties: false
+      properties:
+        id:
+          description: Build id; poll GET /image-builds/{id}.
+          type: string
+        image:
+          description: Image reference being built.
+          type: string
+        phase:
+          enum:
+          - building
+          - pushing
+          - done
+          type: string
+        status:
+          enum:
+          - running
+          - succeeded
+          - failed
+          type: string
+      required:
+      - id
+      - image
+      - status
+      - phase
+      type: object
+    ImageBuildStatusBody:
+      additionalProperties: false
+      properties:
+        error:
+          description: Failure reason when status is failed.
+          type: string
+        id:
+          type: string
+        image:
+          type: string
+        log:
+          description: Build/push output from the requested offset.
+          type: string
+        nextOffset:
+          description: Offset to pass as 'since' on the next poll.
+          format: int64
+          type: integer
+        phase:
+          enum:
+          - building
+          - pushing
+          - done
+          type: string
+        status:
+          enum:
+          - running
+          - succeeded
+          - failed
+          type: string
+      required:
+      - id
+      - image
+      - status
+      - phase
+      - log
+      - nextOffset
+      type: object
     LSPServerEntry:
       additionalProperties: false
       properties:
@@ -2450,6 +2523,153 @@ paths:
       summary: Health check
       tags:
       - health
+  /v0/image-builds:
+    post:
+      description: LOCAL DEVELOPMENT ONLY. Uploads a Docker build context (tar with
+        a top-level Dockerfile); the server builds it with the host Docker daemon
+        and pushes it to the registry in the image reference. Registry admins only.
+        Only one build may run at a time.
+      operationId: start-image-build
+      parameters:
+      - description: Image reference to build and push, e.g. localhost:5001/helloagent:latest.
+        explode: false
+        in: query
+        name: image
+        schema:
+          description: Image reference to build and push, e.g. localhost:5001/helloagent:latest.
+          type: string
+      requestBody:
+        content:
+          application/x-tar:
+            schema:
+              contentMediaType: application/octet-stream
+              format: binary
+              type: string
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageBuildStartedBody'
+          description: Accepted
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Bad Request
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Forbidden
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Not Implemented
+      summary: Build an image from an uploaded build context and push it
+  /v0/image-builds/{id}:
+    get:
+      operationId: get-image-build
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - description: Byte offset into the log to start from.
+        explode: false
+        in: query
+        name: since
+        schema:
+          default: 0
+          description: Byte offset into the log to start from.
+          format: int64
+          minimum: 0
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageBuildStatusBody'
+          description: OK
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Internal Server Error
+        "501":
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Not Implemented
+      summary: Get the status and log of an image build
+  /v0/image-builds/config:
+    get:
+      operationId: get-image-build-config
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageBuildConfigBody'
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorModel'
+          description: Error
+      summary: Report whether server-side image builds are enabled
   /v0/mcpservers:
     get:
       operationId: list-mcpservers

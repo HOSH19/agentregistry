@@ -13,6 +13,7 @@ import (
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentchat"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentlogs"
 	v0health "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/health"
+	imagebuildapi "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/imagebuild"
 	v0ping "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/ping"
 	v0version "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/version"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/config"
@@ -58,6 +59,16 @@ type RouteOptions struct {
 	// relays a user message to the agent a Deployment runs. nil leaves the route
 	// documented but answering 501.
 	DeploymentChatResolver deploymentchat.ChatResolver
+
+	// ImageBuildService runs server-side image builds for /v0/image-builds
+	// (local development only). It is only consulted when
+	// config.ImageBuildEnabled is true; nil keeps the routes documented but
+	// answering 501.
+	ImageBuildService imagebuildapi.Service
+
+	// IsRegistryAdmin gates the admin-only image build endpoints. nil denies
+	// everyone (fail closed). Wire from auth.Authorizer.IsRegistryAdmin.
+	IsRegistryAdmin func(ctx context.Context) bool
 
 	// PerKindHooks injects per-kind Authorize + ListFilter
 	// callbacks into the generic resource handler. Downstream integrations
@@ -141,6 +152,17 @@ func RegisterRoutes(
 		opts.ResolverWrapper,
 		opts.ExtraResourceRoutes,
 	)
+
+	// Image builds are registered unconditionally so they always appear in the
+	// generated OpenAPI spec; when the feature is off they answer 501 (and the
+	// config endpoint reports enabled:false).
+	imagebuildapi.Register(api, imagebuildapi.Config{
+		BasePrefix:      pathPrefix,
+		Enabled:         cfg.ImageBuildEnabled,
+		Service:         opts.ImageBuildService,
+		IsAdmin:         opts.IsRegistryAdmin,
+		MaxContextBytes: int64(cfg.ImageBuildMaxContextMB) << 20,
+	})
 
 	if opts.ExtraRoutes != nil {
 		opts.ExtraRoutes(api, pathPrefix)

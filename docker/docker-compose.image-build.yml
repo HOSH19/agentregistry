@@ -1,0 +1,30 @@
+# Compose override that enables server-side image builds for LOCAL DEVELOPMENT.
+#
+# Usage:
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.image-build.yml up -d
+#
+# WARNING: this mounts the host Docker socket into the registry server. Anyone
+# who can call the server's admin endpoints (POST /v0/image-builds) can then run
+# arbitrary builds - and, through the daemon, control the host - with
+# root-equivalent privileges. Use it only on a trusted local machine, never on a
+# shared or production deployment. Combine it with an authn/authz provider if
+# the server is reachable by anyone else.
+services:
+  agentregistry:
+    environment:
+      AGENT_REGISTRY_IMAGE_BUILD_ENABLED: "true"
+      # Optional tuning (defaults shown):
+      # AGENT_REGISTRY_IMAGE_BUILD_DOCKER_SOCKET: /var/run/docker.sock
+      # AGENT_REGISTRY_IMAGE_BUILD_MAX_CONTEXT_MB: "100"
+      # AGENT_REGISTRY_IMAGE_BUILD_TIMEOUT: 20m
+    volumes:
+      # The server talks to the Docker Engine API over this socket (no docker
+      # CLI is needed in the image). Images are built and pushed by the HOST
+      # daemon, so a registry reference such as localhost:5001/... resolves on
+      # the host, not inside the server container.
+      - /var/run/docker.sock:/var/run/docker.sock
+    # The server image (cgr.dev/chainguard/static) runs as the non-root user
+    # 65532, which cannot read the root-owned /var/run/docker.sock. Run as root
+    # so the socket is usable. (Alternatively use group_add with the socket's
+    # GID, which differs per host and with Docker Desktop.)
+    user: root

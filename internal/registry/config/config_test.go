@@ -82,3 +82,73 @@ func TestNewConfig_SkipMigrationsEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestNewConfig_ImageBuildDefaults(t *testing.T) {
+	cfg := NewConfig()
+
+	if cfg.ImageBuildEnabled {
+		t.Fatal("ImageBuildEnabled = true, want false by default")
+	}
+	if cfg.ImageBuildDockerSocket != "/var/run/docker.sock" {
+		t.Fatalf("ImageBuildDockerSocket = %q, want /var/run/docker.sock", cfg.ImageBuildDockerSocket)
+	}
+	if cfg.ImageBuildMaxContextMB != 100 {
+		t.Fatalf("ImageBuildMaxContextMB = %d, want 100", cfg.ImageBuildMaxContextMB)
+	}
+	if cfg.ImageBuildTimeout != 20*time.Minute {
+		t.Fatalf("ImageBuildTimeout = %s, want 20m", cfg.ImageBuildTimeout)
+	}
+}
+
+func TestNewConfig_ImageBuildEnv(t *testing.T) {
+	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_ENABLED", "true")
+	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_DOCKER_SOCKET", "/tmp/docker.sock")
+	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_MAX_CONTEXT_MB", "7")
+	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_TIMEOUT", "90s")
+
+	cfg := NewConfig()
+
+	if !cfg.ImageBuildEnabled {
+		t.Fatal("ImageBuildEnabled = false, want true")
+	}
+	if cfg.ImageBuildDockerSocket != "/tmp/docker.sock" {
+		t.Fatalf("ImageBuildDockerSocket = %q, want /tmp/docker.sock", cfg.ImageBuildDockerSocket)
+	}
+	if cfg.ImageBuildMaxContextMB != 7 {
+		t.Fatalf("ImageBuildMaxContextMB = %d, want 7", cfg.ImageBuildMaxContextMB)
+	}
+	if cfg.ImageBuildTimeout != 90*time.Second {
+		t.Fatalf("ImageBuildTimeout = %s, want 90s", cfg.ImageBuildTimeout)
+	}
+}
+
+func TestValidate_ImageBuild(t *testing.T) {
+	valid := func() *Config {
+		return &Config{
+			ImageBuildEnabled:      true,
+			ImageBuildDockerSocket: "/var/run/docker.sock",
+			ImageBuildMaxContextMB: 100,
+			ImageBuildTimeout:      time.Minute,
+		}
+	}
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		wantErr bool
+	}{
+		{"valid", func(*Config) {}, false},
+		{"disabled ignores bad values", func(c *Config) { c.ImageBuildEnabled = false; c.ImageBuildMaxContextMB = 0 }, false},
+		{"zero max size", func(c *Config) { c.ImageBuildMaxContextMB = 0 }, true},
+		{"zero timeout", func(c *Config) { c.ImageBuildTimeout = 0 }, true},
+		{"empty socket", func(c *Config) { c.ImageBuildDockerSocket = "" }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := valid()
+			tt.mutate(cfg)
+			if err := Validate(cfg); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

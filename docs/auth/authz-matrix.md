@@ -61,6 +61,16 @@ Agent deployments additionally invoke `Read` on each referenced `plugin:{ref}`, 
 
 **Partial permissions leave stale `Failed` rows.** The Deployment resource row is written before the adapter resolves manifest references. A missing `Read` on any plugin/skill/prompt fails inside adapter apply, the caller gets 403, and the row is then patched to a failed condition under system context. No runtime resources are created.
 
+## Image builds (local development only)
+
+Server-side image builds let a caller upload a Docker build context that the server builds and pushes through the **host Docker daemon** (mounted socket). That is root-equivalent control of the host, so the feature is **off by default** (`AGENT_REGISTRY_IMAGE_BUILD_ENABLED`) and the build endpoints are gated on registry admin. There is no per-resource authz: nothing here reaches a DB store that could call `authz.Check`, so the handler calls `AuthzProvider.IsRegistryAdmin` directly (an API-layer gate, per [AGENTS.md](../../AGENTS.md)). The public OSS provider reports every caller as admin, so with no authn/authz provider configured anyone who can reach the server can build — only enable the feature on a trusted local machine.
+
+| Operation | HTTP | Required permissions | Notes |
+| --- | --- | --- | --- |
+| Config | `GET /v0/image-builds/config` | none | Always available; returns `{"enabled": false}` when the feature is off. |
+| Start build | `POST /v0/image-builds?image={ref}` | registry admin (`IsRegistryAdmin`) | Body is a tar (`application/x-tar`). `501` when disabled, `403` for non-admins, `409` if a build is already running. |
+| Get build | `GET /v0/image-builds/{id}?since={offset}` | registry admin (`IsRegistryAdmin`) | Status and log of an in-memory job (kept 1h after it finishes). `501` when disabled. |
+
 ## Batch (apply)
 
 | Operation | HTTP | Required permissions | Notes |
