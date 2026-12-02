@@ -8,6 +8,7 @@ import { AgentDetail } from "@/components/agent-detail"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { AgentFolderDrop } from "@/components/agent-folder-drop"
 import { DeployDialog } from "@/components/deploy-dialog"
+import { DeleteAgentDialog } from "@/components/delete-agent-dialog"
 import { listAgentsV0, AgentResponse } from "@/lib/admin-api"
 import {
   Search,
@@ -29,6 +30,7 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [selectedAgent, setSelectedAgent] = useState<GroupedAgent | null>(null)
   const [deployAgentTarget, setDeployAgentTarget] = useState<AgentResponse | null>(null)
+  const [agentToDelete, setAgentToDelete] = useState<GroupedAgent | null>(null)
 
   const groupAgentsByName = (agents: AgentResponse[]): GroupedAgent[] => {
     const grouped = new Map<string, AgentResponse[]>()
@@ -188,6 +190,8 @@ export default function AdminPage() {
                   tagCount={agent.tagCount}
                   onClick={() => setSelectedAgent(agent)}
                   showDeploy
+                  showDelete
+                  onDelete={() => setAgentToDelete(agent)}
                   onDeploy={(a) => setDeployAgentTarget(a)}
                 />
               ))}
@@ -195,6 +199,12 @@ export default function AdminPage() {
           )}
         </div>
       </div>
+
+      <DeleteAgentDialog
+        agent={agentToDelete}
+        onOpenChange={(open) => { if (!open) setAgentToDelete(null) }}
+        onDeleted={() => { setSelectedAgent(null); fetchData() }}
+      />
 
       <DeployDialog
         open={!!deployAgentTarget}

@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { Bot, Github, Play } from "lucide-react"
+import { Bot, Github, Play, Trash2 } from "lucide-react"
 
 interface AgentCardProps {
   agent: AgentResponse
@@ -21,7 +21,7 @@ interface AgentCardProps {
   tagCount?: number
 }
 
-export function AgentCard({ agent, onDeploy, showDeploy = false, onClick, tagCount }: AgentCardProps) {
+export function AgentCard({ agent, onDeploy, showDeploy = false, onDelete, showDelete = false, onClick, tagCount }: AgentCardProps) {
   const { agent: agentData, _meta } = agent
   const official = _meta?.['io.modelcontextprotocol.registry/official']
   const source = agentData.source
@@ -73,7 +73,7 @@ export function AgentCard({ agent, onDeploy, showDeploy = false, onClick, tagCou
           </div>
         </div>
 
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shrink-0">
           {showDeploy && onDeploy && (
             hasImage ? (
               <Button
@@ -103,6 +103,18 @@ export function AgentCard({ agent, onDeploy, showDeploy = false, onClick, tagCou
                 <TooltipContent><p>No container image specified</p></TooltipContent>
               </Tooltip>
             )
+          )}
+          {showDelete && onDelete && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              onClick={(e) => { e.stopPropagation(); onDelete(agent) }}
+              aria-label={`Delete ${agentData.name}`}
+              title="Delete agent"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
           )}
         </div>
       </div>

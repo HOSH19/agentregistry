@@ -42,6 +42,20 @@ describe("AgentCard", () => {
     expect(onClick).toHaveBeenCalledOnce()
   })
 
+  it("does not render a delete button by default", () => {
+    render(<AgentCard agent={mockAgent} onDelete={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument()
+  })
+
+  it("calls onDelete without triggering onClick", async () => {
+    const onDelete = vi.fn()
+    const onClick = vi.fn()
+    render(<AgentCard agent={mockAgent} showDelete onDelete={onDelete} onClick={onClick} />)
+    await userEvent.click(screen.getByRole("button", { name: "Delete test-agent" }))
+    expect(onDelete).toHaveBeenCalledWith(mockAgent)
+    expect(onClick).not.toHaveBeenCalled()
+  })
+
   it("renders without optional fields", () => {
     const minimalAgent: AgentResponse = {
       agent: {
