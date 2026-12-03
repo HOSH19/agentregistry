@@ -1,0 +1,24 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: fail-refs-pinned
+  tag: "1.0.0"
+spec:
+  title: fail-refs-pinned
+  description: Answers product questions from a small FAQ and hands anything else to a human.
+  source:
+    image: localhost:5001/fail-refs-pinned@sha256:2799d6a421f9c3c12d90521fc511c6f9c9c3d48814367520d1f45e51918b4908
+  skills:
+    - kind: Skill
+      name: compliance-demo-skill
+  standard:
+    owner: platform-team
+    domains:
+      - customer-support
+    oasfSkills:
+      - natural-language-processing/dialogue
+    license: Apache-2.0
+    documentationUrl: https://example.com/fail-refs-pinned
+    intendedUse: Answer product questions from a small FAQ.
+    riskTier: low
+    dataClassification: internal

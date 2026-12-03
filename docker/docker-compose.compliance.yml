@@ -1,0 +1,8 @@
+# Local override for trying agent-standard/v1. The image is the one built
+# from this checkout (`docker build -f docker/server.Dockerfile -t agentregistry-server:local .`).
+services:
+  agentregistry:
+    image: agentregistry-server:local
+    pull_policy: never
+    environment:
+      AGENT_REGISTRY_COMPLIANCE_ENABLED: "true"

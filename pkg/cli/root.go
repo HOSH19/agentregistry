@@ -76,6 +76,7 @@ func Root(cfg Config) *cobra.Command {
 	root.AddCommand(configure.NewCommand(deps))
 	root.AddCommand(internalcli.NewVersionCommand(deps))
 	root.AddCommand(commands.NewApplyCmd(deps))
+	root.AddCommand(commands.NewCheckCmd())
 	root.AddCommand(commands.NewGetCmd(deps))
 	root.AddCommand(commands.NewDeleteCmd(deps))
 	root.AddCommand(commands.NewInitCmd(deps))

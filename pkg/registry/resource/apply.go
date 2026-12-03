@@ -29,6 +29,10 @@ type ApplyConfig struct {
 	// RegistryValidator is forwarded to each decoded object's
 	// ValidateRegistries. Nil skips external-registry validation.
 	RegistryValidator v1alpha1.RegistryValidatorFunc
+	// Compliance, when set, runs after structural validation. Nil skips
+	// the compliance gate. Failures surface as a per-document "compliance:"
+	// error, including on dry-run.
+	Compliance func(ctx context.Context, obj v1alpha1.Object) error
 	// Scheme decodes the incoming YAML/JSON stream. Defaults to
 	// v1alpha1.Default when nil.
 	Scheme *v1alpha1.Scheme
@@ -217,6 +221,7 @@ func applyOne(ctx context.Context, cfg ApplyConfig, obj v1alpha1.Object, namespa
 		Authorize:         batchAuthorize(cfg, obj.GetKind()),
 		Resolver:          cfg.Resolver,
 		RegistryValidator: cfg.RegistryValidator,
+		Compliance:        cfg.Compliance,
 		PostUpsert:        cfg.PostUpserts[obj.GetKind()],
 		OnUpsertError:     cfg.OnUpsertErrors[obj.GetKind()],
 		InitialFinalizers: cfg.InitialFinalizers[obj.GetKind()],

@@ -9,6 +9,7 @@ import (
 
 	mcpregistrycompat "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/mcpregistry"
 	pluginmarketplacecompat "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/pluginmarketplace"
+	complianceapi "github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/compliance"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/crud"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentchat"
 	"github.com/agentregistry-dev/agentregistry/internal/registry/api/handlers/v0/deploymentlogs"
@@ -22,6 +23,7 @@ import (
 	arv0 "github.com/agentregistry-dev/agentregistry/pkg/api/v0"
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1"
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1/registries"
+	"github.com/agentregistry-dev/agentregistry/pkg/compliance"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/resource"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/v1alpha1store"
 	"github.com/agentregistry-dev/agentregistry/pkg/types"
@@ -66,9 +68,17 @@ type RouteOptions struct {
 	// answering 501.
 	ImageBuildService imagebuildapi.Service
 
-	// IsRegistryAdmin gates the admin-only image build endpoints. nil denies
-	// everyone (fail closed). Wire from auth.Authorizer.IsRegistryAdmin.
+	// IsRegistryAdmin gates the admin-only image build endpoints and attestation
+	// approval. nil denies everyone (fail closed). Wire from
+	// auth.Authorizer.IsRegistryAdmin.
 	IsRegistryAdmin func(ctx context.Context) bool
+
+	// ComplianceEnabled turns on the apply and deploy gates. The report
+	// endpoint stays available either way.
+	ComplianceEnabled bool
+	// ComplianceProfile is the profile the gates evaluate. Nil uses the
+	// embedded agent-standard/v1 profile for the report endpoint only.
+	ComplianceProfile *compliance.Profile
 
 	// PerKindHooks injects per-kind Authorize + ListFilter
 	// callbacks into the generic resource handler. Downstream integrations
@@ -132,6 +142,13 @@ func RegisterRoutes(
 
 	pathPrefix := "/v0"
 
+	if cfg.ComplianceEnabled && opts.ComplianceProfile != nil {
+		profile := *opts.ComplianceProfile
+		opts.PerKindHooks.Compliance = func(_ context.Context, obj v1alpha1.Object) error {
+			return compliance.Enforce(profile, compliance.GateApply, obj)
+		}
+	}
+
 	v0health.RegisterHealthEndpoint(api, pathPrefix, cfg, metrics)
 	v0ping.RegisterPingEndpoint(api, pathPrefix)
 	v0version.RegisterVersionEndpoint(api, pathPrefix, versionInfo)
@@ -156,6 +173,30 @@ func RegisterRoutes(
 	// Image builds are registered unconditionally so they always appear in the
 	// generated OpenAPI spec; when the feature is off they answer 501 (and the
 	// config endpoint reports enabled:false).
+	if store := opts.Stores[v1alpha1.KindAgent]; store != nil {
+		profile := compliance.DefaultProfile()
+		if opts.ComplianceProfile != nil {
+			profile = *opts.ComplianceProfile
+		}
+		var authorize func(context.Context, string, string, string) error
+		if authz := opts.PerKindHooks.Authorizers[v1alpha1.KindAgent]; authz != nil {
+			authorize = func(ctx context.Context, namespace, name, tag string) error {
+				return authz(ctx, resource.AuthorizeInput{
+					Verb: "get", Kind: v1alpha1.KindAgent,
+					Namespace: namespace, Name: name, Tag: tag,
+				})
+			}
+		}
+		complianceapi.Register(api, complianceapi.Config{
+			BasePrefix: pathPrefix,
+			Enabled:    cfg.ComplianceEnabled,
+			Profile:    profile,
+			Store:      store,
+			IsAdmin:    opts.IsRegistryAdmin,
+			Authorize:  authorize,
+		})
+	}
+
 	imagebuildapi.Register(api, imagebuildapi.Config{
 		BasePrefix:      pathPrefix,
 		Enabled:         cfg.ImageBuildEnabled,
@@ -296,6 +337,7 @@ func registerKindRoutes(
 		Stores:            stores,
 		Resolver:          resolver,
 		RegistryValidator: registryValidator,
+		Compliance:        perKind.Compliance,
 		Authorizers:       perKind.Authorizers,
 		PostUpserts:       perKind.PostUpserts,
 		OnUpsertErrors:    perKind.OnUpsertErrors,

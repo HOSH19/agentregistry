@@ -89,6 +89,9 @@ func TestNewConfig_ImageBuildDefaults(t *testing.T) {
 	if cfg.ImageBuildEnabled {
 		t.Fatal("ImageBuildEnabled = true, want false by default")
 	}
+	if cfg.ComplianceEnabled {
+		t.Fatal("ComplianceEnabled = true, want false by default")
+	}
 	if cfg.ImageBuildDockerSocket != "/var/run/docker.sock" {
 		t.Fatalf("ImageBuildDockerSocket = %q, want /var/run/docker.sock", cfg.ImageBuildDockerSocket)
 	}
@@ -101,6 +104,8 @@ func TestNewConfig_ImageBuildDefaults(t *testing.T) {
 }
 
 func TestNewConfig_ImageBuildEnv(t *testing.T) {
+	t.Setenv("AGENT_REGISTRY_COMPLIANCE_ENABLED", "true")
+	t.Setenv("AGENT_REGISTRY_COMPLIANCE_PROFILE", "profile.yaml")
 	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_ENABLED", "true")
 	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_DOCKER_SOCKET", "/tmp/docker.sock")
 	t.Setenv("AGENT_REGISTRY_IMAGE_BUILD_MAX_CONTEXT_MB", "7")
@@ -110,6 +115,12 @@ func TestNewConfig_ImageBuildEnv(t *testing.T) {
 
 	if !cfg.ImageBuildEnabled {
 		t.Fatal("ImageBuildEnabled = false, want true")
+	}
+	if !cfg.ComplianceEnabled {
+		t.Fatal("ComplianceEnabled = false, want true")
+	}
+	if cfg.ComplianceProfile != "profile.yaml" {
+		t.Fatalf("ComplianceProfile = %q, want profile.yaml", cfg.ComplianceProfile)
 	}
 	if cfg.ImageBuildDockerSocket != "/tmp/docker.sock" {
 		t.Fatalf("ImageBuildDockerSocket = %q, want /tmp/docker.sock", cfg.ImageBuildDockerSocket)

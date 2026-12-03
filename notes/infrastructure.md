@@ -1,4 +1,10 @@
-# Infrastructure: Redis, SSE, thread pools, database
+# The workshop notebook and bell
+
+- The **database** is a notebook. It remembers which robots should be awake, even if the workshop restarts.
+- A **notification** is a bell that says “Check the notebook!” A helper can still read the notebook after missing the bell.
+- **Queue** is a line of waiting jobs. The **worker** takes one at a time.
+
+## Infrastructure: Redis, SSE, thread pools, database
 
 Short answers first, with where each lives in the code.
 

@@ -10,6 +10,7 @@ import (
 	"k8s.io/client-go/util/workqueue"
 
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1"
+	"github.com/agentregistry-dev/agentregistry/pkg/compliance"
 	pkgdb "github.com/agentregistry-dev/agentregistry/pkg/registry/database"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/v1alpha1store"
 	"github.com/agentregistry-dev/agentregistry/pkg/types"
@@ -71,6 +72,9 @@ func (c *DeploymentController) apply(ctx context.Context, deployment *types.Depl
 			return c.blockReference(ctx, deployment, err)
 		}
 		return "", "", err
+	}
+	if message, blocked := c.complianceFailure(target, deployment.Deployment); blocked {
+		return c.blockCompliance(ctx, deployment, message)
 	}
 	runtime, err := c.resolveRuntime(ctx, deployment)
 	if err != nil {
@@ -202,6 +206,45 @@ func (c *DeploymentController) handleRemoveRuntimeError(
 		return "", "", err
 	}
 	return "success", "deployment finalized without adapter remove because runtimeRef is unavailable", nil
+}
+
+// complianceFailure reports deploy-gate failures for an Agent target.
+// Other kinds, and a nil profile, are not blocked.
+func (c *DeploymentController) complianceFailure(target v1alpha1.Object, deployment *v1alpha1.Deployment) (string, bool) {
+	if c == nil || c.Compliance == nil {
+		return "", false
+	}
+	agent, ok := target.(*v1alpha1.Agent)
+	if !ok || agent == nil {
+		return "", false
+	}
+	report := compliance.Evaluate(*c.Compliance, compliance.Input{Agent: agent, Deployment: deployment})
+	failures := report.Blocking(compliance.GateDeploy)
+	if len(failures) == 0 {
+		return "", false
+	}
+	return compliance.Summary(failures), true
+}
+
+// blockCompliance records Ready=False with the NonCompliant reason on the
+// deployment and reports the apply as blocked, so the runtime adapter is not
+// called.
+func (c *DeploymentController) blockCompliance(ctx context.Context, deployment *types.DeploymentRecord, message string) (string, string, error) {
+	if message == "" {
+		message = "agent is not compliant"
+	}
+	if err := c.persistApplyResult(ctx, deployment, &types.ApplyResult{
+		Conditions: []v1alpha1.Condition{{
+			Type:               "Ready",
+			Status:             v1alpha1.ConditionFalse,
+			Reason:             compliance.ReadyReasonNonCompliant,
+			Message:            message,
+			ObservedGeneration: deployment.Metadata.Generation,
+		}},
+	}, "", ""); err != nil {
+		return "", "", err
+	}
+	return "blocked", message, nil
 }
 
 func (c *DeploymentController) blockReference(ctx context.Context, deployment *types.DeploymentRecord, cause error) (string, string, error) {

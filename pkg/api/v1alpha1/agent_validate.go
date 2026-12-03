@@ -89,6 +89,7 @@ func validateAgentSpec(s *AgentSpec) FieldErrors {
 		}
 		errs = append(errs, validateResourceRefs("spec.instructions", []ResourceRef{*s.Instructions}, KindPrompt)...)
 	}
+	errs = append(errs, validateAgentStandard(s.Standard)...)
 
 	return errs
 }

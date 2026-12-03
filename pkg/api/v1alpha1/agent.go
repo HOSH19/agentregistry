@@ -3,9 +3,9 @@ package v1alpha1
 // Agent is the typed envelope for kind=Agent resources.
 type Agent struct {
 	TypeMeta `json:",inline" yaml:",inline"`
-	Metadata ObjectMeta `json:"metadata" yaml:"metadata"`
-	Spec     AgentSpec  `json:"spec" yaml:"spec"`
-	Status   Status     `json:"status,omitzero" yaml:"status,omitempty"`
+	Metadata ObjectMeta  `json:"metadata" yaml:"metadata"`
+	Spec     AgentSpec   `json:"spec" yaml:"spec"`
+	Status   AgentStatus `json:"status,omitzero" yaml:"status,omitempty"`
 }
 
 func init() {
@@ -49,6 +49,11 @@ type AgentSpec struct {
 	Skills       []ResourceRef `json:"skills,omitempty" yaml:"skills,omitempty"`
 	Instructions *ResourceRef  `json:"instructions,omitempty" yaml:"instructions,omitempty"`
 	MCPServers   []ResourceRef `json:"mcpServers,omitempty" yaml:"mcpServers,omitempty"`
+
+	// Standard is the OASF-aligned description and governance declaration
+	// checked by the agent-standard compliance profile. Empty is structurally
+	// valid; the profile, when enforcement is enabled, requires it.
+	Standard *AgentStandard `json:"standard,omitempty" yaml:"standard,omitempty"`
 }
 
 // HasLegacyModelConfiguration reports whether an Agent still carries the

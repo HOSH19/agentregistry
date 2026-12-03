@@ -14,6 +14,11 @@
 //     log is shown. Only when it succeeds is the Agent registered.
 //   - Otherwise the Agent is registered directly via POST /v0/apply (SDK
 //     `applyBatch`); spec.source.image must then already be built and pushed.
+// Before registering, the manifest is checked with POST /v0/compliance/check.
+// Any failed criterion (apply or deploy time) is a rejection, and so is a
+// "compliance: ..." error from the apply endpoint. A rejection is not shown as
+// a dialog error: the dialog closes, a warning toast appears, and the upload is
+// recorded on the page's Rejected tab (lib/rejected-uploads.ts).
 // Nothing besides agent.yaml is read or uploaded before the user confirms.
 //
 // Props:
@@ -25,6 +30,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { CheckCircle, FolderUp, Loader2, Upload } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -40,6 +46,14 @@ import {
   type ManifestSummary,
 } from "@/lib/agent-folder"
 import type { Agent } from "@/lib/api/types.gen"
+import { checkAgentManifest, isComplianceRejection } from "@/lib/compliance-api"
+import {
+  recordRejectedUpload,
+  rejectedId,
+  removeRejectedUpload,
+  type RejectedUpload,
+} from "@/lib/rejected-uploads"
+import type { AgentStandard } from "@/lib/ui-shims"
 import {
   describeImageBuildError,
   getImageBuild,
@@ -53,6 +67,8 @@ import { cn } from "@/lib/utils"
 
 export interface AgentFolderDropProps {
   onRegistered: () => void
+  /** Called after a compliance rejection was recorded, so the page can refresh its Rejected tab. */
+  onRejected?: () => void
   className?: string
 }
 
@@ -124,7 +140,7 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`
 }
 
-export function AgentFolderDrop({ onRegistered, className }: AgentFolderDropProps) {
+export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFolderDropProps) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>({ kind: "idle" })
   const [error, setError] = useState<string | null>(null)
@@ -236,17 +252,87 @@ export function AgentFolderDrop({ onRegistered, className }: AgentFolderDropProp
     e.target.value = ""
   }
 
+  /**
+   * Records a compliance rejection on the Rejected tab, warns, and closes the dialog.
+   * A rejection is not an error the user can fix in the dialog.
+   */
+  const recordRejection = async (
+    loaded: Loaded,
+    message: string,
+    gen: number,
+    known?: RejectedUpload["compliance"],
+  ) => {
+    let compliance: RejectedUpload["compliance"] = known
+    if (compliance === undefined) {
+      try {
+        compliance = await checkAgentManifest(loaded.resource)
+      } catch {
+        compliance = undefined
+      }
+    }
+    if (gen !== generation.current) return
+    const { name, namespace, tag, description, image } = loaded.summary
+    const spec = (loaded.resource as { spec?: { standard?: AgentStandard } }).spec
+    recordRejectedUpload({
+      id: rejectedId(namespace, name, tag),
+      name,
+      namespace: namespace ?? "default",
+      tag: tag ?? "latest",
+      description,
+      image,
+      rejectedAt: new Date().toISOString(),
+      error: message,
+      compliance,
+      standard: spec?.standard,
+    })
+    const failed = compliance?.results?.filter((r) => r.status === "fail").length
+    toast.warning(`${name} was not added`, {
+      description:
+        failed === undefined
+          ? `It does not meet the standard. See the Rejected tab.`
+          : `It failed ${failed} ${failed === 1 ? "criterion" : "criteria"}. See the Rejected tab.`,
+    })
+    onRejected?.()
+    close()
+  }
+
+  /**
+   * Pre-checks the manifest for compliance, then registers it. If the pre-check itself cannot run,
+   * the upload proceeds and the server decides.
+   */
   const register = async (loaded: Loaded, gen: number) => {
     setStep({ kind: "submitting", ...loaded })
     setError(null)
+    let precheck: RejectedUpload["compliance"]
+    try {
+      precheck = await checkAgentManifest(loaded.resource)
+    } catch {
+      precheck = undefined
+    }
+    if (gen !== generation.current) return
+    if (precheck && precheck.passed !== true) {
+      const failures = (precheck.results ?? []).filter((r) => r.status === "fail")
+      const message =
+        "compliance: " +
+        (failures.length > 0
+          ? failures.map((r) => `[${r.id}] ${r.description ?? r.id}`).join("; ")
+          : "does not meet the standard")
+      await recordRejection(loaded, message, gen, precheck)
+      return
+    }
     try {
       const status = await registerAgent(loaded.resource)
       if (gen !== generation.current) return
+      removeRejectedUpload(rejectedId(loaded.summary.namespace, loaded.summary.name, loaded.summary.tag))
       setStep({ kind: "success", summary: loaded.summary, status })
       onRegistered()
       closeTimer.current = setTimeout(close, CLOSE_DELAY_MS)
     } catch (err) {
       if (gen !== generation.current) return
+      if (err instanceof Error && isComplianceRejection(err.message)) {
+        await recordRejection(loaded, err.message, gen)
+        return
+      }
       inFlight.current = false
       setError(describeError(err, "Failed to register the agent"))
       setStep({ kind: "preview", ...loaded })

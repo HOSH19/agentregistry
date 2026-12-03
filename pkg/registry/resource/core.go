@@ -22,6 +22,9 @@ type applyOpts struct {
 	Authorize         func(ctx context.Context, in AuthorizeInput) error
 	Resolver          v1alpha1.ResolverFunc
 	RegistryValidator v1alpha1.RegistryValidatorFunc
+	// Compliance, when set, rejects objects that fail the active compliance
+	// profile. Nil skips the gate. The function ignores kinds it does not apply to.
+	Compliance        func(ctx context.Context, obj v1alpha1.Object) error
 	PostUpsert        func(ctx context.Context, obj v1alpha1.Object) error
 	OnUpsertError     func(ctx context.Context, obj v1alpha1.Object, cause error) error
 	InitialFinalizers func(obj v1alpha1.Object) []string
@@ -40,6 +43,7 @@ const (
 	stageValidation applyStage = "validation"
 	stageRefs       applyStage = "refs"
 	stageRegistries applyStage = "registries"
+	stageCompliance applyStage = "compliance"
 	stageAdmission  applyStage = "admission"
 	stagePrepare    applyStage = "prepare"
 	stageMarshal    applyStage = "marshal"
@@ -69,7 +73,7 @@ func (e *applyError) Error() string {
 // already-decoded, metadata-stamped object:
 //
 //	canonicalize metadata → authorize → validate → resolve refs →
-//	validate registries → prepare → admission
+//	validate registries → compliance → prepare → admission
 //
 // The admission implementation owns the final write result. The OSS default
 // ProductionAdmission maps dry-runs to ApplyStatusDryRun and real writes to
@@ -112,6 +116,11 @@ func applyCore(
 	}
 	if err := v1alpha1.ValidateObjectRegistries(ctx, obj, opts.RegistryValidator); err != nil {
 		return types.AdmissionResult{}, &applyError{Stage: stageRegistries, Err: err}
+	}
+	if opts.Compliance != nil {
+		if err := opts.Compliance(ctx, obj); err != nil {
+			return types.AdmissionResult{}, &applyError{Stage: stageCompliance, Err: err}
+		}
 	}
 
 	if agent, ok := obj.(*v1alpha1.Agent); ok && agent.Spec.HasLegacyModelConfiguration() {

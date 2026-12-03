@@ -99,6 +99,16 @@ The compatibility shim (`docs/mcp-registry-compatibility.md`) re-exposes MCPServ
 | List versions | `GET /v0.1/servers/{serverName}/versions` | none | |
 | Get version | `GET /v0.1/servers/{serverName}/versions/{version}` | none | `{version}` accepts `latest`. |
 
+## Agent compliance
+
+The compliance report (`docs/compliance.md`) reads an Agent the same way `GET /v0/agents/{name}/{tag}` does: the per-kind `Authorize` hook for Agent, when one is wired. Approval of an attestation digest is an admin decision about evidence. `ApplyPatch` does not call `authz.Check`, so the handler calls `IsRegistryAdmin` directly (an API-layer gate, per [AGENTS.md](../../AGENTS.md)). The public OSS provider reports every caller as admin. Enforcement is off by default (`AGENT_REGISTRY_COMPLIANCE_ENABLED`); while it is off the approval route returns 501 and the report route still responds, with `enforced: false`.
+
+| Operation | HTTP | Required permissions | Notes |
+| --- | --- | --- | --- |
+| Get report | `GET /v0/agents/{name}/{tag}/compliance` | `Read` on `agent:{name}` when an Agent authorizer is wired | Evaluates the stored agent. Available when enforcement is off. |
+| Approve attestation | `POST /v0/agents/{name}/{tag}/compliance/approvals` | registry admin (`IsRegistryAdmin`) | `501` when enforcement is off, `403` for non-admins. |
+| Check manifest | `POST /v0/compliance/check` | none | Stateless. Evaluates the posted manifest and stores nothing. Any status in the body is dropped, so a caller cannot supply approvals. Used by the UI to show why an upload was rejected. |
+
 ## Known gaps
 
 Direct-DB CLI commands that construct `auth.Authorizer{Authz: nil}` and therefore short-circuit every DB-layer `Check` to allow. Not a regression vs the trust model of these commands (both require `DATABASE_URL`), but a real gap for audit visibility and for deployments where DB credentials are not equivalent to registry admin.

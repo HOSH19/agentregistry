@@ -1,0 +1,87 @@
+# agent-standard/v1
+#
+# SDK-agnostic checks for an Agent published to this registry.
+# Framework ids are a mapping for the check that ran. They are not a
+# certification against that framework.
+version: agent-standard/v1
+disclaimer: >-
+  This report checks declared metadata, pinned references, and recorded
+  evidence against agent-standard/v1. It does not prove the agent is safe,
+  correct, or legally compliant. Framework ids cite the control each check
+  maps to; they are not a certification.
+rules:
+  - id: metadata-complete
+    description: OASF-aligned description fields are present.
+    gate: apply
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:MAP-1.1
+      - ISO-42001:4.1
+      - EU-AI-ACT:Art.13
+  - id: owner-declared
+    description: A responsible owner is named.
+    gate: apply
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:GOVERN-1.1
+      - ISO-42001:5.3
+  - id: risk-tier-set
+    description: A risk tier of low, medium, or high is declared.
+    gate: apply
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:GOVERN-1.2
+      - ISO-42001:6.1.2
+      - EU-AI-ACT:Art.9
+  - id: data-classification-set
+    description: A data classification is declared.
+    gate: apply
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:GOVERN-1.4
+      - ISO-42001:A.5
+      - EU-AI-ACT:Art.10
+  - id: image-digest-pinned
+    description: A container image, when set, is pinned by sha256 digest.
+    gate: apply
+    severity: error
+    frameworks:
+      - OWASP-AGENTIC:ASI04
+      - NIST-AI-RMF:MANAGE-2.2
+  - id: refs-pinned
+    description: Skill, plugin, prompt, and MCP server refs name a tag.
+    gate: apply
+    severity: error
+    frameworks:
+      - OWASP-AGENTIC:ASI04
+      - NIST-AI-RMF:MANAGE-1.1
+  - id: refs-not-floating
+    description: Refs avoid the floating latest tag.
+    gate: apply
+    severity: warning
+    frameworks:
+      - OWASP-AGENTIC:ASI04
+  - id: high-risk-oversight
+    description: High-risk agents declare how a human oversees them.
+    gate: deploy
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:GOVERN-3.2
+      - ISO-42001:A.6
+      - EU-AI-ACT:Art.14
+      - OWASP-AGENTIC:ASI09
+  - id: high-risk-evidence
+    description: High-risk agents carry an approved eval-report and model-card digest.
+    gate: deploy
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:MEASURE-2.1
+      - EU-AI-ACT:Art.11
+      - OWASP-AGENTIC:ASI09
+  - id: model-ref-present
+    description: A deployment of the agent sets spec.modelRef explicitly.
+    gate: deploy
+    severity: error
+    frameworks:
+      - NIST-AI-RMF:MAP-2.2
+      - EU-AI-ACT:Art.11

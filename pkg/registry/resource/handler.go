@@ -79,6 +79,10 @@ type Config struct {
 	// as 400 errors. Leave nil to skip registry validation (tests,
 	// offline imports, air-gapped servers).
 	RegistryValidator v1alpha1.RegistryValidatorFunc
+	// Compliance, when set, runs after structural validation on apply.
+	// Nil skips the gate. Agents are written through POST /v0/apply; this
+	// field covers the generic PUT path for kinds that use it.
+	Compliance func(ctx context.Context, obj v1alpha1.Object) error
 
 	// PostUpsert is optional; when set, the apply handler invokes it
 	// after a successful Upsert + read-back so the kind can drive
@@ -520,6 +524,7 @@ func registerApplyMutable[T v1alpha1.Object](api huma.API, cfg Config, newObj fu
 			Authorize:         cfg.Authorize,
 			Resolver:          cfg.Resolver,
 			RegistryValidator: cfg.RegistryValidator,
+			Compliance:        cfg.Compliance,
 			PostUpsert:        cfg.PostUpsert,
 			InitialFinalizers: cfg.InitialFinalizers,
 			Prepare:           cfg.Prepare,
@@ -667,6 +672,8 @@ func mapApplyErrorToHuma(ae *applyError, kind, ns, name, tag string) error {
 		return huma.Error400BadRequest("refs: " + ae.Err.Error())
 	case stageRegistries:
 		return huma.Error400BadRequest("registries: " + ae.Err.Error())
+	case stageCompliance:
+		return huma.Error400BadRequest("compliance: " + ae.Err.Error())
 	case stageMarshal:
 		return huma.Error400BadRequest("marshal spec: " + ae.Err.Error())
 	case stageUpsert:

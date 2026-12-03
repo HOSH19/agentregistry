@@ -1,4 +1,10 @@
-# Frontend: how React state works here
+# What the screen remembers
+
+Each screen has a little scratchpad called **state**. The catalog remembers which robot you picked. The chat window remembers what you typed. Close chat and its scratchpad clears.
+
+The **Deployed** page asks the front desk every 30 seconds which robots are running.
+
+## Frontend: how React state works here
 
 The UI is a small client-side React app. There is no global store. Each page or dialog owns its own state with `useState`, and data comes from a generated API client.
 

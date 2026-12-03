@@ -1,4 +1,10 @@
-# Chat flow
+# Talking to a robot
+
+Ask “Can you roll a die?” The **chat window** hands your question to a messenger. The messenger finds the right robot and brings back its whole answer.
+
+A **chat ID** is like a bookmark. It helps the robot find the same conversation when you ask “Can you roll again?”
+
+## Chat flow
 
 How a message typed in the **Chat** dialog reaches the deployed agent and comes back. Chat is a synchronous request/response relay. The registry stores nothing about the conversation.
 

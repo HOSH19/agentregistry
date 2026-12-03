@@ -18,6 +18,17 @@ vi.mock("@/lib/image-build", async (importOriginal) => ({
   getImageBuild: (...args: unknown[]) => getImageBuild(...args),
 }))
 
+const checkAgentManifest = vi.fn()
+vi.mock("@/lib/compliance-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/compliance-api")>()),
+  checkAgentManifest: (...args: unknown[]) => checkAgentManifest(...args),
+}))
+
+const toastWarning = vi.fn()
+vi.mock("sonner", () => ({
+  toast: { warning: (...args: unknown[]) => toastWarning(...args) },
+}))
+
 const VALID = `apiVersion: ar.dev/v1alpha1
 kind: Agent
 metadata:
@@ -64,6 +75,9 @@ async function openAndDrop(dataTransfer: unknown) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
+  checkAgentManifest.mockReset()
+  toastWarning.mockReset()
   applyBatch.mockReset()
   startImageBuild.mockReset()
   getImageBuild.mockReset()
@@ -141,7 +155,7 @@ describe("AgentFolderDrop", () => {
     const button = await screen.findByRole("button", { name: "Register agent" })
     fireEvent.click(button)
     fireEvent.click(button)
-    expect(applyBatch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(applyBatch).toHaveBeenCalledTimes(1))
     expect(screen.getByRole("button", { name: /registering/i })).toBeDisabled()
     await act(async () => resolve({ data: { results: [{ name: "x", status: "created" }] } }))
   })
@@ -164,6 +178,84 @@ describe("AgentFolderDrop", () => {
     await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
     fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("invalid spec")
+  })
+
+  describe("compliance rejection", () => {
+    const rejection = {
+      data: {
+        results: [{
+          name: "helloagent",
+          status: "failed",
+          error: "compliance: [owner-declared] spec.standard.owner is required",
+        }],
+      },
+    }
+    const report = {
+      profile: "agent-standard/v1",
+      passed: false,
+      results: [
+        { id: "owner-declared", description: "A responsible owner is named.", status: "fail" },
+        { id: "refs-pinned", description: "Refs name a tag.", status: "pass" },
+      ],
+    }
+
+    it("closes the dialog, warns, and records the upload on the Rejected tab", async () => {
+      applyBatch.mockResolvedValue(rejection)
+      checkAgentManifest.mockResolvedValue(report)
+      const onRegistered = vi.fn()
+      const onRejected = vi.fn()
+      render(<AgentFolderDrop onRegistered={onRegistered} onRejected={onRejected} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+
+      await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1))
+      expect(applyBatch).not.toHaveBeenCalled()
+      expect(onRegistered).not.toHaveBeenCalled()
+      expect(screen.queryByText("Add agent", { selector: "h2" })).not.toBeInTheDocument()
+      expect(toastWarning).toHaveBeenCalledWith(
+        "helloagent was not added",
+        expect.objectContaining({ description: "It failed 1 criterion. See the Rejected tab." }),
+      )
+      const stored = JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")
+      expect(stored).toHaveLength(1)
+      expect(stored[0]).toMatchObject({
+        id: "default/helloagent:latest",
+        name: "helloagent",
+        error: "compliance: [owner-declared] A responsible owner is named.",
+        compliance: report,
+      })
+    })
+
+    it("still records the upload when the check endpoint is unreachable", async () => {
+      applyBatch.mockResolvedValue(rejection)
+      checkAgentManifest.mockRejectedValue(new Error("down"))
+      const onRejected = vi.fn()
+      render(<AgentFolderDrop onRegistered={vi.fn()} onRejected={onRejected} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+
+      await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1))
+      expect(toastWarning).toHaveBeenCalledWith(
+        "helloagent was not added",
+        expect.objectContaining({ description: "It does not meet the standard. See the Rejected tab." }),
+      )
+      const stored = JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")
+      expect(stored[0].compliance).toBeUndefined()
+    })
+
+    it("clears an earlier rejection once the same agent registers", async () => {
+      window.localStorage.setItem(
+        "agentregistry.rejectedUploads",
+        JSON.stringify([{ id: "default/helloagent:latest", name: "helloagent", error: "compliance: x", rejectedAt: "2026-12-03T00:00:00Z" }]),
+      )
+      applyBatch.mockResolvedValue({ data: { results: [{ name: "helloagent", status: "created" }] } })
+      render(<AgentFolderDrop onRegistered={vi.fn()} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+
+      expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
+      expect(JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")).toEqual([])
+    })
   })
 
   it("shows a manifest error for a folder without agent.yaml", async () => {

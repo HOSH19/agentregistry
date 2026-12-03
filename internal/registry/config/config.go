@@ -94,6 +94,17 @@ type Config struct {
 	// ImageBuildTimeout bounds a single build+push.
 	ImageBuildTimeout time.Duration `env:"IMAGE_BUILD_TIMEOUT" envDefault:"20m"`
 
+	// ComplianceEnabled turns on agent-standard/v1 enforcement. Apply rejects
+	// an Agent that fails an apply-gate rule, and the deployment controller
+	// refuses to call the runtime adapter when a deploy-gate rule fails.
+	// Existing agents are left as stored until their next apply or deploy.
+	// Off by default.
+	ComplianceEnabled bool `env:"COMPLIANCE_ENABLED" envDefault:"false"`
+	// ComplianceProfile is an optional filesystem path to a profile YAML that
+	// replaces the embedded agent-standard/v1 profile. Empty uses the embedded
+	// profile. Ignored while ComplianceEnabled is false.
+	ComplianceProfile string `env:"COMPLIANCE_PROFILE" envDefault:""`
+
 	// SkipMigrations gates the server's Postgres migrator at startup.
 	// Set true when migrations are applied out-of-band (e.g. by
 	// `arctl db migrate up` from CI/CD ahead of the rollout).

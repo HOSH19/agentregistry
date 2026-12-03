@@ -63,8 +63,40 @@ type LegacyInner<Spec, Extras = object> = Spec & {
 // MCP registry "official"/"publisher-provided" flags while the inner
 // copy held spec-authored metadata. Shim populates both from
 // ObjectMeta.annotations.
+
+/** Governance declaration on an Agent spec, defined here so the catalog can render it without a client regen. */
+export interface AgentStandard {
+  owner?: string
+  domains?: string[]
+  oasfSkills?: string[]
+  license?: string
+  documentationUrl?: string
+  intendedUse?: string
+  riskTier?: "low" | "medium" | "high"
+  dataClassification?: string
+  humanOversight?: string
+}
+
+/** Compliance report stored on agent status; `passed` is false when an error-severity rule failed. */
+export interface AgentComplianceView {
+  profile?: string
+  passed?: boolean
+  /** Set by the report endpoint: whether the server enforces the profile. */
+  enforced?: boolean
+  disclaimer?: string
+  results?: Array<{
+    id: string
+    description?: string
+    gate?: string
+    severity?: string
+    frameworks?: string[]
+    status: string
+    message?: string
+  }>
+}
+
 export interface AgentResponse {
-  agent: LegacyInner<AgentSpec>
+  agent: LegacyInner<AgentSpec, { standard?: AgentStandard; compliance?: AgentComplianceView }>
   _meta?: Record<string, any>
 }
 
@@ -90,7 +122,14 @@ function inner<Spec extends object>(
 }
 
 export function toAgentResponse(a: Agent): AgentResponse {
-  return { agent: inner(a.metadata, a.spec), _meta: a.metadata.annotations ?? {} }
+  const raw = a as Agent & {
+    spec: AgentSpec & { standard?: AgentStandard }
+    status?: { compliance?: AgentComplianceView }
+  }
+  const agent = inner(raw.metadata, raw.spec) as AgentResponse["agent"]
+  agent.standard = raw.spec.standard
+  agent.compliance = raw.status?.compliance
+  return { agent, _meta: a.metadata.annotations ?? {} }
 }
 
 // ----------------------------------------------------------------------------

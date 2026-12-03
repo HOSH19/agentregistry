@@ -23,5 +23,7 @@ export {
 export type {
   AgentResponse,
   AgentJson,
+  AgentStandard,
+  AgentComplianceView,
   DeployServerBody,
 } from './ui-shims'

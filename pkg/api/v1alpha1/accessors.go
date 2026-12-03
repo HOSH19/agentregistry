@@ -109,9 +109,47 @@ func (a *Agent) MarshalSpec() (json.RawMessage, error) { return json.Marshal(a.S
 func (a *Agent) UnmarshalSpec(data json.RawMessage) error {
 	return json.Unmarshal(data, &a.Spec)
 }
-func (a *Agent) MarshalStatus() (json.RawMessage, error) { return MarshalStatusForStorage(a.Status) }
+
+// MarshalStatus serializes AgentStatus: the shared condition block via the
+// storage codec, plus the controller-written compliance report. A nil
+// Compliance field is omitted so a status patch that only touches conditions
+// stays byte-stable.
+func (a *Agent) MarshalStatus() (json.RawMessage, error) {
+	base, err := MarshalStatusForStorage(a.Status.Status)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]json.RawMessage{}
+	if err := json.Unmarshal(base, &m); err != nil {
+		return nil, err
+	}
+	if a.Status.Compliance != nil {
+		if m["compliance"], err = json.Marshal(a.Status.Compliance); err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(m)
+}
+
+// UnmarshalStatus decodes stored status into AgentStatus, reading the shared
+// condition block and the compliance report. Empty data resets status to its
+// zero value.
 func (a *Agent) UnmarshalStatus(data json.RawMessage) error {
-	return UnmarshalStatusFromStorage(data, &a.Status)
+	if len(data) == 0 {
+		a.Status = AgentStatus{}
+		return nil
+	}
+	if err := UnmarshalStatusFromStorage(data, &a.Status.Status); err != nil {
+		return err
+	}
+	var custom struct {
+		Compliance *AgentCompliance `json:"compliance"`
+	}
+	if err := json.Unmarshal(data, &custom); err != nil {
+		return err
+	}
+	a.Status.Compliance = custom.Compliance
+	return nil
 }
 
 func (m *MCPServer) GetMetadata() *ObjectMeta { return &m.Metadata }

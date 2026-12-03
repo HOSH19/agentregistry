@@ -8,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { Bot, Github, Play, Trash2 } from "lucide-react"
+import { Bot, Check, Github, Play, Trash2, X } from "lucide-react"
 
 interface AgentCardProps {
   agent: AgentResponse
@@ -52,6 +52,19 @@ export function AgentCard({ agent, onDeploy, showDeploy = false, onDelete, showD
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
             <h3 className="text-lg font-semibold truncate">{agentData.name}</h3>
+            {agentData.compliance && (
+              agentData.compliance.passed ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Meets standard
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  Fails standard
+                </span>
+              )
+            )}
           </div>
 
           {agentData.description && (

@@ -9,12 +9,21 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { AgentFolderDrop } from "@/components/agent-folder-drop"
 import { DeployDialog } from "@/components/deploy-dialog"
 import { DeleteAgentDialog } from "@/components/delete-agent-dialog"
+import { RejectedUploadCard, RejectedUploadDetail } from "@/components/rejected-upload"
 import { listAgentsV0, AgentResponse } from "@/lib/admin-api"
+import {
+  loadRejectedUploads,
+  removeRejectedUpload,
+  type RejectedUpload,
+} from "@/lib/rejected-uploads"
 import {
   Search,
   RefreshCw,
   Bot,
+  X,
 } from "lucide-react"
+
+type CatalogTab = "agents" | "rejected"
 
 // Grouped agent type
 interface GroupedAgent extends AgentResponse {
@@ -31,6 +40,9 @@ export default function AdminPage() {
   const [selectedAgent, setSelectedAgent] = useState<GroupedAgent | null>(null)
   const [deployAgentTarget, setDeployAgentTarget] = useState<AgentResponse | null>(null)
   const [agentToDelete, setAgentToDelete] = useState<GroupedAgent | null>(null)
+  const [tab, setTab] = useState<CatalogTab>("agents")
+  const [rejectedUploads, setRejectedUploads] = useState<RejectedUpload[]>([])
+  const [selectedRejected, setSelectedRejected] = useState<RejectedUpload | null>(null)
 
   const groupAgentsByName = (agents: AgentResponse[]): GroupedAgent[] => {
     const grouped = new Map<string, AgentResponse[]>()
@@ -62,9 +74,9 @@ export default function AdminPage() {
     })
   }
 
-  const fetchData = async () => {
+  const fetchData = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       setError(null)
 
       const allAgents: AgentResponse[] = []
@@ -87,6 +99,24 @@ export default function AdminPage() {
   }
 
   useEffect(() => { fetchData() }, [])
+  useEffect(() => { setRejectedUploads(loadRejectedUploads()) }, [])
+
+  /** Refreshes now and again after a delay, since the compliance result is stored shortly after upload. */
+  const handleRegistered = () => {
+    setRejectedUploads(loadRejectedUploads())
+    fetchData()
+    setTimeout(() => fetchData(true), 3000)
+  }
+
+  const handleRejected = () => {
+    setRejectedUploads(loadRejectedUploads())
+    setTab("rejected")
+  }
+
+  const dismissRejected = (id: string) => {
+    setRejectedUploads(removeRejectedUpload(id))
+    setSelectedRejected((current) => (current?.id === id ? null : current))
+  }
 
   const isSheetOpen = !!selectedAgent
   const closeSheet = () => {
@@ -110,6 +140,13 @@ export default function AdminPage() {
     setFilteredAgents(filtered)
   }, [searchQuery, groupedAgents])
 
+  const filteredRejected = searchQuery
+    ? rejectedUploads.filter((upload) =>
+        upload.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        upload.description?.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
+    : rejectedUploads
+
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
@@ -127,7 +164,7 @@ export default function AdminPage() {
         <div className="text-center space-y-3">
           <p className="text-lg font-semibold">Failed to load registry</p>
           <p className="text-sm text-muted-foreground max-w-md">{error}</p>
-          <Button onClick={fetchData} size="sm">Retry</Button>
+          <Button onClick={() => fetchData()} size="sm">Retry</Button>
         </div>
       </div>
     )
@@ -138,23 +175,28 @@ export default function AdminPage() {
       <div className="container mx-auto px-6">
         {/* Header with count */}
         <div className="flex items-center justify-between border-b pt-4">
-          <div className="flex items-center gap-1">
-            <div className="relative flex items-center gap-2 px-4 py-3 text-[15px] font-medium text-foreground">
-              <span className="h-4 w-4 flex items-center justify-center text-primary">
-                <Bot className="h-3.5 w-3.5" />
-              </span>
-              Agents
-              <span className="text-[13px] tabular-nums px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
-                {groupedAgents.length}
-              </span>
-              <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-primary rounded-full" />
-            </div>
+          <div className="flex items-center gap-1" role="tablist" aria-label="Catalog">
+            <CatalogTabButton
+              active={tab === "agents"}
+              onClick={() => setTab("agents")}
+              icon={<Bot className="h-3.5 w-3.5" />}
+              label="Agents"
+              count={groupedAgents.length}
+            />
+            <CatalogTabButton
+              active={tab === "rejected"}
+              onClick={() => setTab("rejected")}
+              icon={<X className="h-3.5 w-3.5" />}
+              label="Rejected"
+              count={rejectedUploads.length}
+              alert={rejectedUploads.length > 0}
+            />
           </div>
 
           <div className="flex items-center gap-2 pb-2">
-            <AgentFolderDrop onRegistered={fetchData} className="h-8" />
+            <AgentFolderDrop onRegistered={handleRegistered} onRejected={handleRejected} className="h-8" />
 
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={fetchData} title="Refresh">
+            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => fetchData()} title="Refresh">
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -175,7 +217,30 @@ export default function AdminPage() {
 
         {/* Results */}
         <div className="pb-12">
-          {filteredAgents.length === 0 ? (
+          {tab === "rejected" ? (
+            filteredRejected.length === 0 ? (
+              <EmptyState
+                icon={<X className="h-8 w-8 text-muted-foreground" />}
+                title={rejectedUploads.length === 0 ? "No rejected uploads" : "No rejected uploads match your search"}
+                description={
+                  rejectedUploads.length === 0
+                    ? "Agents the registry refuses because they do not meet the standard show up here"
+                    : "Try adjusting your search"
+                }
+              />
+            ) : (
+              <div className="divide-y">
+                {filteredRejected.map((upload) => (
+                  <RejectedUploadCard
+                    key={upload.id}
+                    upload={upload}
+                    onClick={() => setSelectedRejected(upload)}
+                    onDismiss={() => dismissRejected(upload.id)}
+                  />
+                ))}
+              </div>
+            )
+          ) : filteredAgents.length === 0 ? (
             <EmptyState
               icon={<Bot className="h-8 w-8 text-muted-foreground" />}
               title={groupedAgents.length === 0 ? "No agents in registry" : "No agents match your filters"}
@@ -210,7 +275,7 @@ export default function AdminPage() {
         open={!!deployAgentTarget}
         onOpenChange={(open) => { if (!open) setDeployAgentTarget(null) }}
         agent={deployAgentTarget}
-        onDeploySuccess={fetchData}
+        onDeploySuccess={() => fetchData()}
       />
 
       <Sheet open={isSheetOpen} onOpenChange={(open) => !open && closeSheet()}>
@@ -221,7 +286,52 @@ export default function AdminPage() {
           {selectedAgent && <AgentDetail agent={selectedAgent} allTags={selectedAgent.allTags} />}
         </SheetContent>
       </Sheet>
+
+      <Sheet open={!!selectedRejected} onOpenChange={(open) => !open && setSelectedRejected(null)}>
+        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+          <SheetTitle className="sr-only">
+            {selectedRejected ? `${selectedRejected.name} (rejected)` : 'Details'}
+          </SheetTitle>
+          {selectedRejected && <RejectedUploadDetail upload={selectedRejected} />}
+        </SheetContent>
+      </Sheet>
     </main>
+  )
+}
+
+function CatalogTabButton({ active, onClick, icon, label, count, alert = false }: {
+  active: boolean
+  onClick: () => void
+  icon: React.ReactNode
+  label: string
+  count: number
+  alert?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={
+        "relative flex items-center gap-2 px-4 py-3 text-[15px] font-medium transition-colors " +
+        (active ? "text-foreground" : "text-muted-foreground hover:text-foreground")
+      }
+    >
+      <span className={"h-4 w-4 flex items-center justify-center " + (alert ? "text-red-600 dark:text-red-400" : "text-primary")}>
+        {icon}
+      </span>
+      {label}
+      <span
+        className={
+          "text-[13px] tabular-nums px-1.5 py-0.5 rounded-full " +
+          (alert ? "bg-red-500/15 text-red-600 dark:text-red-400" : "bg-primary/10 text-primary")
+        }
+      >
+        {count}
+      </span>
+      {active && <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-primary rounded-full" />}
+    </button>
   )
 }
 

@@ -1,7 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AgentResponse } from "@/lib/admin-api"
+import { getAgentCompliance } from "@/lib/compliance-api"
+import type { AgentComplianceView } from "@/lib/ui-shims"
+import { ComplianceReport } from "@/components/compliance-report"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -29,6 +32,23 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
   const { agent: agentData, _meta } = selectedTag
   const official = _meta?.['io.modelcontextprotocol.registry/official']
   const source = agentData.source
+
+  const storedCompliance = agentData.compliance
+  const liveKey = `${agentData.namespace ?? "default"}/${agentData.name}:${agentData.tag}`
+  const [live, setLive] = useState<{ key: string; report: AgentComplianceView } | null>(null)
+  useEffect(() => {
+    if (storedCompliance) return
+    const controller = new AbortController()
+    getAgentCompliance(agentData.name, agentData.tag, agentData.namespace, controller.signal)
+      .then((report) => setLive({ key: liveKey, report }))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [storedCompliance, liveKey, agentData.name, agentData.tag, agentData.namespace])
+  const compliance = storedCompliance ?? (live?.key === liveKey ? live.report : undefined)
+  const previewNote =
+    !storedCompliance && compliance?.enforced === false
+      ? "Enforcement is off on this server, so this is a preview. The registry accepts the agent either way."
+      : undefined
 
   const handleTagChange = (tag: string) => {
     const newTag = allTags.find(v => v.agent.tag === tag)
@@ -124,6 +144,13 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
               <section>
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Description</h3>
                 <p className="text-[15px] leading-relaxed">{agentData.description}</p>
+              </section>
+            )}
+
+            {compliance && (
+              <section>
+                <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Standard</h3>
+                <ComplianceReport compliance={compliance} standard={agentData.standard} note={previewNote} />
               </section>
             )}
 

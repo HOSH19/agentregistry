@@ -1,0 +1,11 @@
+apiVersion: ar.dev/v1alpha1
+kind: Skill
+metadata:
+  name: compliance-demo-skill
+spec:
+  title: Compliance demo skill
+  description: Referenced by fail-refs-pinned so the reference resolves.
+  source:
+    repository:
+      url: https://github.com/acme/agent-skills
+      subfolder: skills/summarize

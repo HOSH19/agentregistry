@@ -38,6 +38,7 @@ import (
 	"github.com/agentregistry-dev/agentregistry/internal/registry/telemetry"
 	arv0 "github.com/agentregistry-dev/agentregistry/pkg/api/v0"
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1"
+	"github.com/agentregistry-dev/agentregistry/pkg/compliance"
 	"github.com/agentregistry-dev/agentregistry/pkg/gitutil"
 	"github.com/agentregistry-dev/agentregistry/pkg/logging"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/auth"
@@ -135,6 +136,15 @@ func App(ctx context.Context, opts ...types.AppOptions) error {
 		discoverySources[v1alpha1.TypeMicrosoftCopilotStudio] = microsoftruntime.NewCopilotStudioSource(secretResolver)
 	}
 	controllerConfig := deploymentControllerConfig(cfg)
+	var complianceProfile *compliance.Profile
+	if cfg.ComplianceEnabled {
+		profile, err := compliance.Resolve(cfg.ComplianceProfile)
+		if err != nil {
+			return fmt.Errorf("compliance profile: %w", err)
+		}
+		complianceProfile = &profile
+		controllerConfig.Compliance = complianceProfile
+	}
 	controllerConfig.DependencyKinds = maps.Clone(options.DeploymentDependencyKinds)
 	controllerConfig.Leadership = options.DeploymentControllerLeadership
 	controllerConfig.DeploymentFinalized = options.DeploymentFinalized
@@ -176,6 +186,18 @@ func App(ctx context.Context, opts ...types.AppOptions) error {
 		}
 		defer skillController.Stop()
 	}
+	if complianceProfile != nil {
+		complianceController, err := controller.NewComplianceController(pool, stores, *complianceProfile)
+		if err != nil {
+			return fmt.Errorf("create compliance controller: %w", err)
+		}
+		if complianceController != nil {
+			if err := complianceController.Start(ctx); err != nil {
+				return fmt.Errorf("start compliance controller: %w", err)
+			}
+			defer complianceController.Stop()
+		}
+	}
 
 	slog.Info("starting agentregistry", "version", version.Version, "commit", version.GitCommit)
 
@@ -200,6 +222,8 @@ func App(ctx context.Context, opts ...types.AppOptions) error {
 	perKindHooks := crudPerKindHooks(options)
 	wireSecretService(&perKindHooks, stores, secretStore)
 	routeOpts := buildRouteOptions(options, stores, deploymentAdapters, perKindHooks)
+	routeOpts.ComplianceEnabled = cfg.ComplianceEnabled
+	routeOpts.ComplianceProfile = complianceProfile
 	wireImageBuild(routeOpts, cfg, authz)
 
 	// Initialize HTTP server

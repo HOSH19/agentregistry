@@ -1,0 +1,21 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: fail-image-digest-pinned
+  tag: "1.0.0"
+spec:
+  title: fail-image-digest-pinned
+  description: Answers product questions from a small FAQ and hands anything else to a human.
+  source:
+    image: localhost:5001/fail-image-digest-pinned:1.0.0
+  standard:
+    owner: platform-team
+    domains:
+      - customer-support
+    oasfSkills:
+      - natural-language-processing/dialogue
+    license: Apache-2.0
+    documentationUrl: https://example.com/fail-image-digest-pinned
+    intendedUse: Answer product questions from a small FAQ.
+    riskTier: low
+    dataClassification: internal

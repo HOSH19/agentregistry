@@ -1,4 +1,10 @@
-# Deploy flow
+# Waking up a robot
+
+1. Tap **Deploy**. The front desk writes down which robot you want.
+2. The workshop reads the request, takes the kit from the shelf, and starts a copy. The copy may take a moment to answer.
+3. Tap **Undeploy** to put that copy away. Its picture stays in the catalog, so you can pick it again.
+
+## Deploy flow
 
 How a click on **Deploy** becomes a running agent. The API never talks to the runtime. It only records desired state. A controller notices the change and reconciles it.
 

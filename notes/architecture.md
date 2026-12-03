@@ -1,4 +1,20 @@
-# AgentRegistry architecture
+# Inside the robot workshop
+
+Pick a robot helper, wake it up, and ask it a question.
+
+- **Catalog** is the picture book of robots you can choose.
+- **Screen (UI)** lets you point and click. **CLI** lets you type what you want.
+- **Front desk (API)** takes requests. **Permission checker** checks who may do what.
+- **Database** is the notebook that remembers the robots and which ones should be awake.
+- **Builder** packs a robot kit. The **image registry** is the shelf that holds the kits.
+- **Controller** reads the notebook. An **adapter** translates its request for the workshop.
+- **Kagent** asks **Kubernetes** to start a robot. Its **pod** is where that copy works.
+- **Agent** is the working robot. A **model** helps it find words. An **MCP server** lends it tools.
+- A **prompt** tells the robot what to do. A **skill** is a how-to card it can use again.
+
+[Wake a robot](./deploy-flow.md) / [Talk to it](./chat-flow.md) / [Behind the scenes](./infrastructure.md) / [What the screen remembers](./frontend-state.md)
+
+## AgentRegistry architecture
 
 A registry for curating, deploying and talking to agentic infrastructure (agents, MCP servers, skills, prompts). One Go server holds the catalog in Postgres, a controller loop turns `Deployment` records into running workloads on a runtime (today: kagent on Kubernetes), and the UI/CLI drive everything through one REST API.
 

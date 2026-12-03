@@ -1,0 +1,28 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: fail-high-risk-oversight
+  tag: "1.0.0"
+spec:
+  title: fail-high-risk-oversight
+  description: Answers product questions from a small FAQ and hands anything else to a human.
+  source:
+    image: localhost:5001/fail-high-risk-oversight@sha256:af8b240a986a0f2227b0317e26ba9326d03d292fd30e395ea84a530987e4d29f
+  standard:
+    owner: platform-team
+    domains:
+      - customer-support
+    oasfSkills:
+      - natural-language-processing/dialogue
+    license: Apache-2.0
+    documentationUrl: https://example.com/fail-high-risk-oversight
+    intendedUse: Answer product questions from a small FAQ.
+    riskTier: high
+    dataClassification: internal
+    attestations:
+      - type: eval-report
+        url: https://example.com/fail-high-risk-oversight/eval-report
+        digest: sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+      - type: model-card
+        url: https://example.com/fail-high-risk-oversight/model-card
+        digest: sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2

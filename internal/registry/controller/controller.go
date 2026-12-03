@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/util/workqueue"
 
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1"
+	"github.com/agentregistry-dev/agentregistry/pkg/compliance"
 	pkgdb "github.com/agentregistry-dev/agentregistry/pkg/registry/database"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/v1alpha1store"
 	"github.com/agentregistry-dev/agentregistry/pkg/types"
@@ -57,6 +58,9 @@ type DeploymentController struct {
 	// reported after persistence; adapter and persistence failures are reported
 	// with their errors.
 	DeploymentApplied func(context.Context, types.ApplyInput, *types.ApplyResult, error)
+	// Compliance, when set, blocks adapter apply for an Agent target that
+	// fails deploy-gate rules. Nil leaves the gate off.
+	Compliance *compliance.Profile
 
 	mu         sync.RWMutex
 	checkpoint int64

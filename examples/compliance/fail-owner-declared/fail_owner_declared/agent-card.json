@@ -1,0 +1,19 @@
+{
+  "name": "fail_owner_declared",
+  "description": "Answers product questions from a small FAQ and hands anything else to a human.",
+  "url": "http://localhost:8080",
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text"],
+  "defaultOutputModes": ["text"],
+  "skills": [
+    {
+      "id": "faq-support",
+      "name": "FAQ support",
+      "description": "Answers product questions from a small FAQ.",
+      "tags": ["support", "faq"]
+    }
+  ]
+}

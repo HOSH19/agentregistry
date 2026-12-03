@@ -30,6 +30,17 @@ describe("AgentCard", () => {
     expect(screen.getByText("A test agent for unit testing")).toBeInTheDocument()
   })
 
+  it("shows a compliance badge when the agent has been evaluated", () => {
+    render(<AgentCard agent={{
+      ...mockAgent,
+      agent: {
+        ...mockAgent.agent,
+        compliance: { passed: false, profile: "agent-standard/v1", results: [{ id: "owner-declared", status: "fail", message: "spec.standard.owner is required" }] },
+      },
+    }} />)
+    expect(screen.getByText("Fails standard")).toBeInTheDocument()
+  })
+
   it("renders tag", () => {
     render(<AgentCard agent={mockAgent} />)
     expect(screen.getByText("1.0.0")).toBeInTheDocument()

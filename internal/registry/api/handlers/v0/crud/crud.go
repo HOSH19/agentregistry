@@ -57,6 +57,9 @@ type PerKindHooks struct {
 	// InitialFinalizers seeds create-time finalizers per kind; see
 	// resource.Config.InitialFinalizers.
 	InitialFinalizers map[string]func(obj v1alpha1.Object) []string
+	// Compliance runs on every kind's apply path. The function ignores
+	// kinds it does not govern. Nil leaves the compliance gate off.
+	Compliance func(ctx context.Context, obj v1alpha1.Object) error
 }
 
 // Register wires the namespace-scoped + cross-namespace list endpoints for
@@ -89,6 +92,7 @@ func Register(
 			Store:                       store,
 			Resolver:                    resolver,
 			RegistryValidator:           registryValidator,
+			Compliance:                  perKind.Compliance,
 			Authorize:                   perKind.Authorizers[kind],
 			ListFilter:                  perKind.ListFilters[kind],
 			EnableOriginFilter:          kind == v1alpha1.KindDeployment,

@@ -11,6 +11,7 @@ import (
 
 	internaldb "github.com/agentregistry-dev/agentregistry/internal/registry/database"
 	"github.com/agentregistry-dev/agentregistry/pkg/api/v1alpha1"
+	"github.com/agentregistry-dev/agentregistry/pkg/compliance"
 	"github.com/agentregistry-dev/agentregistry/pkg/logging"
 	pkgdb "github.com/agentregistry-dev/agentregistry/pkg/registry/database"
 	"github.com/agentregistry-dev/agentregistry/pkg/registry/v1alpha1store"
@@ -54,6 +55,9 @@ type ControllerConfig struct {
 	DeploymentFinalized func(context.Context, *v1alpha1.Deployment)
 	// DeploymentApplied reports completed apply attempts to lifecycle observers.
 	DeploymentApplied func(context.Context, types.ApplyInput, *types.ApplyResult, error)
+	// Compliance, when set, is copied onto the Deployment controller so a
+	// non-compliant Agent is not applied to a runtime.
+	Compliance *compliance.Profile
 }
 
 // StartDeploymentController constructs the Deployment controller, runs the
@@ -129,6 +133,7 @@ func startDeploymentControllerTerm(
 		DependencyKinds:     config.DependencyKinds,
 		DeploymentFinalized: config.DeploymentFinalized,
 		DeploymentApplied:   config.DeploymentApplied,
+		Compliance:          config.Compliance,
 	}
 	if _, err := controller.Refresh(generationCtx); err != nil {
 		cancelGeneration()
