@@ -11,8 +11,10 @@ import { DeployDialog } from "@/components/deploy-dialog"
 import { DeleteAgentDialog } from "@/components/delete-agent-dialog"
 import { RejectedUploadCard, RejectedUploadDetail } from "@/components/rejected-upload"
 import { listAgentsV0, AgentResponse } from "@/lib/admin-api"
+import { checkAgentManifest } from "@/lib/compliance-api"
 import {
   loadRejectedUploads,
+  refreshRejectedUploads,
   removeRejectedUpload,
   type RejectedUpload,
 } from "@/lib/rejected-uploads"
@@ -99,7 +101,18 @@ export default function AdminPage() {
   }
 
   useEffect(() => { fetchData() }, [])
-  useEffect(() => { setRejectedUploads(loadRejectedUploads()) }, [])
+  useEffect(() => {
+    // Show the saved list at once, then check each saved manifest again so the Rejected tab
+    // always reflects the current checks and not the ones in force when it was recorded.
+    setRejectedUploads(loadRejectedUploads())
+    let cancelled = false
+    refreshRejectedUploads(checkAgentManifest).then((next) => {
+      if (cancelled) return
+      setRejectedUploads(next)
+      setSelectedRejected((current) => (current ? next.find((e) => e.id === current.id) ?? current : current))
+    })
+    return () => { cancelled = true }
+  }, [])
 
   /** Refreshes now and again after a delay, since the compliance result is stored shortly after upload. */
   const handleRegistered = () => {

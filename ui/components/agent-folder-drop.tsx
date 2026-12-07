@@ -320,6 +320,7 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
       error: message,
       compliance,
       standard: spec?.standard,
+      resource: loaded.resource,
     })
     const failed = compliance ? uploadFailures(compliance).length : undefined
     toast.warning(`${name} was not added`, {

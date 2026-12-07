@@ -8,7 +8,7 @@
 import { Bot, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ComplianceReport } from "@/components/compliance-report"
-import { failedCriteria, type RejectedUpload } from "@/lib/rejected-uploads"
+import { canRecheck, failedCriteria, type RejectedUpload } from "@/lib/rejected-uploads"
 
 /** Formats an ISO timestamp for display, returning the input unchanged when it is not a valid date. */
 function formatWhen(iso: string): string {
@@ -97,10 +97,18 @@ export function RejectedUploadDetail({ upload }: { upload: RejectedUpload }) {
 
       <section>
         <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Standard</h3>
-        {upload.compliance ? (
+        {upload.compliance && canRecheck(upload) ? (
           <ComplianceReport compliance={upload.compliance} standard={upload.standard} rejected />
         ) : (
-          <p className="text-sm text-muted-foreground">{upload.error}</p>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">{upload.error}</p>
+            {upload.compliance && (
+              <p className="text-xs text-muted-foreground" data-testid="rejected-outdated">
+                This record was saved by an earlier version of the checks and cannot be checked again.
+                Drop the folder again to see it against the current checks, or dismiss this record.
+              </p>
+            )}
+          </div>
         )}
       </section>
     </div>

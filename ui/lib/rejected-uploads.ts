@@ -4,7 +4,7 @@
  */
 
 import type { AgentComplianceView, AgentStandard } from "@/lib/ui-shims"
-import { uploadFailures } from "@/lib/upload-checks"
+import { rejectionMessage, uploadFailures } from "@/lib/upload-checks"
 
 export const REJECTED_STORAGE_KEY = "agentregistry.rejectedUploads"
 const MAX_ENTRIES = 50
@@ -20,9 +20,14 @@ export interface RejectedUpload {
   rejectedAt: string
   /** The server's error text, always present. */
   error: string
-  /** Full criteria list, when the check endpoint could be reached. */
+  /** The check report. Refreshed against the current profile whenever the Rejected tab loads. */
   compliance?: AgentComplianceView
   standard?: AgentStandard
+  /**
+   * The manifest that was refused, kept so it can be checked again. Entries saved before this
+   * field existed lack it and cannot be re-checked.
+   */
+  resource?: unknown
 }
 
 /** Builds the entry id as namespace/name:tag, defaulting to "default" and "latest". */
@@ -78,8 +83,45 @@ export function removeRejectedUpload(id: string): RejectedUpload[] {
   return save(loadRejectedUploads().filter((e) => e.id !== id))
 }
 
-/** Number of upload checks the entry failed, or undefined when only the error text is known. */
+/**
+ * Number of upload checks the entry failed, or undefined when only the error text is known.
+ * An entry without a manifest holds a report from an older profile, so its count is not shown.
+ */
 export function failedCriteria(entry: RejectedUpload): number | undefined {
-  if (!entry.compliance?.results) return undefined
+  if (!entry.resource || !entry.compliance?.results) return undefined
   return uploadFailures(entry.compliance).length
+}
+
+/** Tells whether the entry holds a manifest, so it can be checked again against the current profile. */
+export function canRecheck(entry: RejectedUpload): boolean {
+  return entry.resource !== undefined && entry.resource !== null
+}
+
+/**
+ * Checks every stored manifest again so the list always shows the current profile, then saves
+ * and returns the list. An entry whose check fails, or that has no manifest, is left as it was.
+ * Entries recorded or removed while the checks ran are kept as they are now.
+ */
+export async function refreshRejectedUploads(
+  check: (resource: unknown) => Promise<AgentComplianceView>,
+): Promise<RejectedUpload[]> {
+  const refreshed = await Promise.all(
+    loadRejectedUploads().map(async (entry) => {
+      if (!canRecheck(entry)) return entry
+      try {
+        const compliance = await check(entry.resource)
+        const failures = uploadFailures(compliance)
+        return { ...entry, compliance, error: failures.length > 0 ? rejectionMessage(failures) : entry.error }
+      } catch {
+        return entry
+      }
+    }),
+  )
+  const byId = new Map(refreshed.map((entry) => [entry.id, entry]))
+  return save(
+    loadRejectedUploads().map((entry) => {
+      const next = byId.get(entry.id)
+      return next && next.rejectedAt === entry.rejectedAt ? next : entry
+    }),
+  )
 }

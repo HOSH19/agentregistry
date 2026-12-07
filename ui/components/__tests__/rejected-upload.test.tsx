@@ -14,6 +14,7 @@ const upload: RejectedUpload = {
   description: "Missing an owner.",
   rejectedAt: "2026-12-03T06:00:00Z",
   error: "compliance: [identity] spec.standard.owner is required",
+  resource: { apiVersion: "ar.dev/v1alpha1", kind: "Agent", metadata: { name: "fail-identity" } },
   compliance: {
     profile: "agent-standard/v2",
     passed: false,
@@ -29,6 +30,11 @@ describe("RejectedUploadCard", () => {
     render(<RejectedUploadCard upload={upload} onClick={vi.fn()} onDismiss={vi.fn()} />)
     expect(screen.getByText("fail-identity")).toBeInTheDocument()
     expect(screen.getByText("Rejected: 1 check failed")).toBeInTheDocument()
+  })
+
+  it("shows a plain label for a record saved without its manifest", () => {
+    render(<RejectedUploadCard upload={{ ...upload, resource: undefined }} onClick={vi.fn()} onDismiss={vi.fn()} />)
+    expect(screen.getByText("Rejected")).toBeInTheDocument()
   })
 
   it("falls back to a plain label without a report", () => {
@@ -63,6 +69,14 @@ describe("RejectedUploadDetail", () => {
     expect(screen.getByRole("button", { name: /Classification/ })).toHaveAttribute("aria-expanded", "false")
     expect(screen.getAllByText("Fail").length).toBeGreaterThan(0)
     expect(screen.getByText("Pass")).toBeInTheDocument()
+  })
+
+  it("shows a note, not the old report, for a record saved without its manifest", () => {
+    render(<RejectedUploadDetail upload={{ ...upload, resource: undefined }} />)
+    expect(screen.getByText(upload.error)).toBeInTheDocument()
+    expect(screen.getByTestId("rejected-outdated")).toHaveTextContent(/earlier version of the checks/i)
+    expect(screen.queryByRole("button", { name: /Identity/ })).not.toBeInTheDocument()
+    expect(screen.queryByText("Rejected: does not meet the standard")).not.toBeInTheDocument()
   })
 
   it("shows the server error when the checks list is unavailable", () => {

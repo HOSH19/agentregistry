@@ -289,6 +289,7 @@ describe("AgentFolderDrop", () => {
         name: "helloagent",
         error: "compliance: [identity] spec.standard.owner is required",
         compliance: failing,
+        resource: expect.objectContaining({ kind: "Agent" }),
       })
     })
 

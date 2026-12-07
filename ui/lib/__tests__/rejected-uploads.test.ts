@@ -1,15 +1,20 @@
 /** Tests the localStorage-backed rejected-upload history: ordering, replacement, cap, and corrupt data. */
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   REJECTED_STORAGE_KEY,
+  canRecheck,
   failedCriteria,
   loadRejectedUploads,
   recordRejectedUpload,
+  refreshRejectedUploads,
   rejectedId,
   removeRejectedUpload,
   type RejectedUpload,
 } from "../rejected-uploads"
+
+/** A stand-in for the manifest that was refused. */
+const MANIFEST = { apiVersion: "ar.dev/v1alpha1", kind: "Agent", metadata: { name: "bot" } }
 
 /** Builds a RejectedUpload fixture for the given agent name, with optional overrides. */
 function upload(name: string, overrides: Partial<RejectedUpload> = {}): RejectedUpload {
@@ -78,8 +83,85 @@ describe("rejected uploads", () => {
     expect(failedCriteria(upload("a"))).toBeUndefined()
     expect(
       failedCriteria(upload("a", {
+        resource: MANIFEST,
         compliance: { results: [{ id: "x", status: "fail" }, { id: "y", status: "pass" }, { id: "z", status: "fail" }, { id: "d", gate: "deploy", status: "fail" }] },
       })),
     ).toBe(2)
+  })
+
+  it("does not count the checks of an entry saved without its manifest", () => {
+    expect(failedCriteria(upload("a", { compliance: { results: [{ id: "x", status: "fail" }] } }))).toBeUndefined()
+  })
+
+  it("can re-check only entries that kept their manifest", () => {
+    expect(canRecheck(upload("a"))).toBe(false)
+    expect(canRecheck(upload("a", { resource: MANIFEST }))).toBe(true)
+  })
+})
+
+describe("refreshRejectedUploads", () => {
+  const fresh = {
+    profile: "agent-standard/v2",
+    passed: false,
+    results: [{ id: "identity", gate: "apply", severity: "error", status: "fail", message: "spec.standard.owner is required" }],
+  }
+
+  it("replaces an old report and error with the current ones", async () => {
+    recordRejectedUpload(upload("bot", {
+      resource: MANIFEST,
+      error: "compliance: [owner-declared] old",
+      compliance: { profile: "agent-standard/v1", results: [{ id: "owner-declared", status: "fail" }] },
+    }))
+    const check = vi.fn().mockResolvedValue(fresh)
+
+    const list = await refreshRejectedUploads(check)
+
+    expect(check).toHaveBeenCalledWith(MANIFEST)
+    expect(list[0].compliance).toEqual(fresh)
+    expect(list[0].error).toBe("compliance: [identity] spec.standard.owner is required")
+    expect(loadRejectedUploads()[0].compliance).toEqual(fresh)
+  })
+
+  it("leaves entries without a manifest alone and never calls the check for them", async () => {
+    recordRejectedUpload(upload("old", { compliance: { profile: "agent-standard/v1", results: [] } }))
+    const check = vi.fn()
+
+    const list = await refreshRejectedUploads(check)
+
+    expect(check).not.toHaveBeenCalled()
+    expect(list[0].compliance?.profile).toBe("agent-standard/v1")
+  })
+
+  it("keeps an entry as it was when its check fails", async () => {
+    recordRejectedUpload(upload("bot", { resource: MANIFEST, error: "compliance: kept" }))
+
+    const list = await refreshRejectedUploads(vi.fn().mockRejectedValue(new Error("down")))
+
+    expect(list[0].error).toBe("compliance: kept")
+    expect(list[0].compliance).toBeUndefined()
+  })
+
+  it("keeps the previous error when the agent no longer fails an upload check", async () => {
+    recordRejectedUpload(upload("bot", { resource: MANIFEST, error: "compliance: kept" }))
+    const passing = { profile: "agent-standard/v2", passed: true, results: [{ id: "identity", gate: "apply", status: "pass" }] }
+
+    const list = await refreshRejectedUploads(vi.fn().mockResolvedValue(passing))
+
+    expect(list[0].error).toBe("compliance: kept")
+    expect(list[0].compliance).toEqual(passing)
+  })
+
+  it("does not undo an entry dismissed while the checks ran", async () => {
+    recordRejectedUpload(upload("gone", { resource: MANIFEST }))
+    recordRejectedUpload(upload("stays", { resource: MANIFEST }))
+    const check = vi.fn().mockImplementation(async () => {
+      removeRejectedUpload(rejectedId("default", "gone", "1.0.0"))
+      return fresh
+    })
+
+    const list = await refreshRejectedUploads(check)
+
+    expect(list.map((e) => e.name)).toEqual(["stays"])
+    expect(loadRejectedUploads().map((e) => e.name)).toEqual(["stays"])
   })
 })
