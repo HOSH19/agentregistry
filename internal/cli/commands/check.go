@@ -16,13 +16,13 @@ import (
 )
 
 // NewCheckCmd returns `arctl check`, a local preflight of Agent documents
-// against the embedded agent-standard/v1 profile. It does not call the server.
+// against the embedded agent-standard/v2 profile. It does not call the server.
 // Deploy-only rules that need a Deployment are reported as skipped.
 func NewCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check -f FILE",
 		Short: "Check Agent documents against the compliance profile",
-		Long: `Check evaluates Agent documents in a YAML file against agent-standard/v1.
+		Long: `Check evaluates Agent documents in a YAML file against agent-standard/v2.
 
 The check runs locally and does not contact the registry. It reports each
 rule, including framework mappings. A failed error-severity rule exits

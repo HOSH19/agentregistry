@@ -1,4 +1,4 @@
-﻿import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { AgentFolderDrop } from "@/components/agent-folder-drop"
 import { ImageBuildError } from "@/lib/image-build"
@@ -74,9 +74,31 @@ async function openAndDrop(dataTransfer: unknown) {
   fireEvent.drop(screen.getByTestId("agent-folder-dropzone"), { dataTransfer })
 }
 
+/** Report for an agent that passes all five upload checks. */
+const passingReport = {
+  profile: "agent-standard/v2",
+  passed: true,
+  results: [
+    { id: "identity", description: "Someone is accountable.", gate: "apply", severity: "error", status: "pass", message: "owner is platform-team" },
+    { id: "classification", description: "Risk and data are declared.", gate: "apply", severity: "error", status: "pass" },
+    { id: "pinned-image", description: "The image is pinned.", gate: "apply", severity: "error", status: "pass" },
+    { id: "pinned-dependencies", description: "Dependencies name a tag.", gate: "apply", severity: "error", status: "pass" },
+    { id: "high-risk-safeguards", description: "High-risk agents show oversight.", gate: "apply", severity: "error", status: "pass" },
+    { id: "model-ref-present", description: "A model is named.", gate: "deploy", severity: "error", status: "skip", message: "checked when the agent is deployed" },
+  ],
+}
+
+/** Waits for the upload checks to finish, then clicks the confirm button. */
+async function clickConfirm(name: string | RegExp = "Register agent") {
+  const button = await screen.findByRole("button", { name })
+  await waitFor(() => expect(button).toBeEnabled())
+  fireEvent.click(button)
+}
+
 beforeEach(() => {
   window.localStorage.clear()
   checkAgentManifest.mockReset()
+  checkAgentManifest.mockResolvedValue(passingReport)
   toastWarning.mockReset()
   applyBatch.mockReset()
   startImageBuild.mockReset()
@@ -131,7 +153,7 @@ describe("AgentFolderDrop", () => {
     const onRegistered = vi.fn()
     render(<AgentFolderDrop onRegistered={onRegistered} />)
     await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-    fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+    await clickConfirm()
 
     expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
     expect(onRegistered).toHaveBeenCalledTimes(1)
@@ -153,6 +175,7 @@ describe("AgentFolderDrop", () => {
     render(<AgentFolderDrop onRegistered={vi.fn()} />)
     await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
     const button = await screen.findByRole("button", { name: "Register agent" })
+    await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
     fireEvent.click(button)
     await waitFor(() => expect(applyBatch).toHaveBeenCalledTimes(1))
@@ -165,7 +188,7 @@ describe("AgentFolderDrop", () => {
     const onRegistered = vi.fn()
     render(<AgentFolderDrop onRegistered={onRegistered} />)
     await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-    fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+    await clickConfirm()
 
     expect(await screen.findByRole("alert")).toHaveTextContent("agent helloagent already exists")
     expect(onRegistered).not.toHaveBeenCalled()
@@ -176,69 +199,157 @@ describe("AgentFolderDrop", () => {
     applyBatch.mockResolvedValue({ data: { results: [{ name: "helloagent", status: "failed", error: "invalid spec" }] } })
     render(<AgentFolderDrop onRegistered={vi.fn()} />)
     await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-    fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+    await clickConfirm()
     expect(await screen.findByRole("alert")).toHaveTextContent("invalid spec")
   })
 
-  describe("compliance rejection", () => {
-    const rejection = {
+  describe("upload checks", () => {
+    const failing = {
+      profile: "agent-standard/v2",
+      passed: false,
+      results: [
+        { id: "identity", description: "Someone is accountable.", gate: "apply", severity: "error", status: "fail", message: "spec.standard.owner is required" },
+        { id: "classification", description: "Risk and data are declared.", gate: "apply", severity: "error", status: "pass" },
+        { id: "model-ref-present", description: "A model is named.", gate: "deploy", severity: "error", status: "skip", message: "checked when the agent is deployed" },
+      ],
+    }
+    const serverRefusal = {
       data: {
         results: [{
           name: "helloagent",
           status: "failed",
-          error: "compliance: [owner-declared] spec.standard.owner is required",
+          error: "compliance: [identity] spec.standard.owner is required",
         }],
       },
     }
-    const report = {
-      profile: "agent-standard/v1",
-      passed: false,
-      results: [
-        { id: "owner-declared", description: "A responsible owner is named.", status: "fail" },
-        { id: "refs-pinned", description: "Refs name a tag.", status: "pass" },
-      ],
-    }
+    const created = { data: { results: [{ name: "helloagent", status: "created" }] } }
 
-    it("closes the dialog, warns, and records the upload on the Rejected tab", async () => {
-      applyBatch.mockResolvedValue(rejection)
-      checkAgentManifest.mockResolvedValue(report)
+    it("shows each check in the preview, with a dropdown that explains it", async () => {
+      render(<AgentFolderDrop onRegistered={vi.fn()} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+
+      const section = await screen.findByTestId("upload-checks")
+      await waitFor(() => expect(section).toHaveTextContent("5 of 5 passed"))
+      expect(checkAgentManifest).toHaveBeenCalledTimes(1)
+      const identity = screen.getByRole("button", { name: /Identity/ })
+      expect(identity).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByText("Someone is accountable.")).not.toBeInTheDocument()
+
+      fireEvent.click(identity)
+      expect(identity).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByText("Someone is accountable.")).toBeInTheDocument()
+      expect(screen.getByText("owner is platform-team")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Register agent" })).toBeEnabled()
+
+      fireEvent.click(identity)
+      expect(identity).toHaveAttribute("aria-expanded", "false")
+    })
+
+    it("keeps the confirm button disabled until the checks have finished", async () => {
+      let resolve!: (v: unknown) => void
+      checkAgentManifest.mockReturnValue(new Promise((r) => (resolve = r)))
+      render(<AgentFolderDrop onRegistered={vi.fn()} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+
+      expect(await screen.findByText("Running checks\u2026")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Register agent" })).toBeDisabled()
+      await act(async () => resolve(passingReport))
+      await waitFor(() => expect(screen.getByRole("button", { name: "Register agent" })).toBeEnabled())
+    })
+
+    it("blocks the build and the registration when a check fails, and moves the agent to Rejected", async () => {
+      getImageBuildConfig.mockResolvedValue({ enabled: true })
+      checkAgentManifest.mockResolvedValue(failing)
       const onRegistered = vi.fn()
       const onRejected = vi.fn()
       render(<AgentFolderDrop onRegistered={onRegistered} onRejected={onRejected} />)
-      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID), fileEntry("Dockerfile", "FROM scratch")]))
 
+      expect(await screen.findByTestId("checks-blocked")).toHaveTextContent("1 check failed")
+      // A failed check starts open and shows what is wrong.
+      expect(screen.getByRole("button", { name: /Identity/ })).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByText("Problem:")).toBeInTheDocument()
+      expect(screen.getByText("spec.standard.owner is required")).toBeInTheDocument()
+      expect(screen.queryByTestId("build-option")).not.toBeInTheDocument()
+
+      await clickConfirm("Move to Rejected")
       await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1))
+      expect(startImageBuild).not.toHaveBeenCalled()
       expect(applyBatch).not.toHaveBeenCalled()
       expect(onRegistered).not.toHaveBeenCalled()
       expect(screen.queryByText("Add agent", { selector: "h2" })).not.toBeInTheDocument()
       expect(toastWarning).toHaveBeenCalledWith(
         "helloagent was not added",
-        expect.objectContaining({ description: "It failed 1 criterion. See the Rejected tab." }),
+        expect.objectContaining({ description: "It failed 1 check. See the Rejected tab." }),
       )
       const stored = JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")
       expect(stored).toHaveLength(1)
       expect(stored[0]).toMatchObject({
         id: "default/helloagent:latest",
         name: "helloagent",
-        error: "compliance: [owner-declared] A responsible owner is named.",
-        compliance: report,
+        error: "compliance: [identity] spec.standard.owner is required",
+        compliance: failing,
       })
     })
 
-    it("still records the upload when the check endpoint is unreachable", async () => {
-      applyBatch.mockResolvedValue(rejection)
-      checkAgentManifest.mockRejectedValue(new Error("down"))
-      const onRejected = vi.fn()
-      render(<AgentFolderDrop onRegistered={vi.fn()} onRejected={onRejected} />)
+    it("does not block an agent whose only open checks are deploy-time checks", async () => {
+      checkAgentManifest.mockResolvedValue({
+        profile: "agent-standard/v2",
+        passed: false,
+        results: [
+          { id: "identity", description: "Someone is accountable.", gate: "apply", severity: "error", status: "pass" },
+          { id: "high-risk-evidence", description: "Evidence is approved before deploy.", gate: "deploy", severity: "error", status: "fail", message: "eval-report digest is not approved" },
+        ],
+      })
+      applyBatch.mockResolvedValue(created)
+      render(<AgentFolderDrop onRegistered={vi.fn()} />)
       await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+
+      await waitFor(() => expect(screen.getByTestId("upload-checks")).toHaveTextContent("1 of 1 passed"))
+      expect(screen.queryByTestId("checks-blocked")).not.toBeInTheDocument()
+      await clickConfirm()
+      expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
+    })
+
+    it("lists deploy-time checks inside the last check's dropdown", async () => {
+      render(<AgentFolderDrop onRegistered={vi.fn()} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+      await waitFor(() => expect(screen.getByTestId("upload-checks")).toHaveTextContent("5 of 5 passed"))
+
+      expect(screen.queryByText("Checked at deploy")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: /High-risk safeguards/ }))
+      expect(screen.getByText("Checked at deploy")).toBeInTheDocument()
+      expect(screen.getByText("Model reference.")).toBeInTheDocument()
+    })
+
+    it("records a refusal from the server on the Rejected tab", async () => {
+      applyBatch.mockResolvedValue(serverRefusal)
+      const onRegistered = vi.fn()
+      const onRejected = vi.fn()
+      render(<AgentFolderDrop onRegistered={onRegistered} onRejected={onRejected} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+      await clickConfirm()
 
       await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1))
+      expect(onRegistered).not.toHaveBeenCalled()
       expect(toastWarning).toHaveBeenCalledWith(
         "helloagent was not added",
         expect.objectContaining({ description: "It does not meet the standard. See the Rejected tab." }),
       )
+      const stored = JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")
+      expect(stored[0]).toMatchObject({ error: "compliance: [identity] spec.standard.owner is required" })
+    })
+
+    it("lets the upload continue, and the server decide, when the checks cannot run", async () => {
+      applyBatch.mockResolvedValue(serverRefusal)
+      checkAgentManifest.mockRejectedValue(new Error("down"))
+      const onRejected = vi.fn()
+      render(<AgentFolderDrop onRegistered={vi.fn()} onRejected={onRejected} />)
+      await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
+
+      expect(await screen.findByTestId("checks-unavailable")).toBeInTheDocument()
+      await clickConfirm()
+      await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1))
       const stored = JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")
       expect(stored[0].compliance).toBeUndefined()
     })
@@ -248,10 +359,10 @@ describe("AgentFolderDrop", () => {
         "agentregistry.rejectedUploads",
         JSON.stringify([{ id: "default/helloagent:latest", name: "helloagent", error: "compliance: x", rejectedAt: "2026-12-03T00:00:00Z" }]),
       )
-      applyBatch.mockResolvedValue({ data: { results: [{ name: "helloagent", status: "created" }] } })
+      applyBatch.mockResolvedValue(created)
       render(<AgentFolderDrop onRegistered={vi.fn()} />)
       await openAndDrop(folderDrop([fileEntry("agent.yaml", VALID)]))
-      fireEvent.click(await screen.findByRole("button", { name: "Register agent" }))
+      await clickConfirm()
 
       expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
       expect(JSON.parse(window.localStorage.getItem("agentregistry.rejectedUploads") ?? "[]")).toEqual([])
@@ -340,6 +451,8 @@ describe("AgentFolderDrop image build", () => {
   }
   /** Click the confirm button, then switch to fake timers for the polling phase. */
   async function confirm(name: string | RegExp) {
+    // The button stays disabled until the upload checks finish.
+    await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled())
     vi.useFakeTimers()
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name }))
@@ -358,7 +471,7 @@ describe("AgentFolderDrop image build", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
     expect(screen.queryByText(/will upload/i)).not.toBeInTheDocument()
     expect(screen.getByText(/image must already be built and pushed/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Register agent" }))
+    await clickConfirm()
     expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
     expect(startImageBuild).not.toHaveBeenCalled()
   })
@@ -518,6 +631,8 @@ describe("AgentFolderDrop image build", () => {
     await tick(1000)
     fireEvent.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.getByRole("checkbox")).toBeChecked()
+    // Going back re-runs the upload checks, so the button is enabled once they finish.
+    await flush()
     expect(screen.getByRole("button", { name: "Build and register agent" })).toBeEnabled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
@@ -556,7 +671,7 @@ describe("AgentFolderDrop image build", () => {
     fireEvent.click(await screen.findByRole("checkbox"))
     expect(screen.getByRole("checkbox")).not.toBeChecked()
     expect(screen.getByText(/image must already be built and pushed/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Register agent" }))
+    await clickConfirm()
 
     expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
     expect(startImageBuild).not.toHaveBeenCalled()
@@ -586,7 +701,9 @@ describe("AgentFolderDrop image build", () => {
     await openAndDrop(drop(project()))
     const button = await (async () => {
       await screen.findByRole("checkbox")
-      return screen.getByRole("button", { name: "Build and register agent" })
+      const b = screen.getByRole("button", { name: "Build and register agent" })
+      await waitFor(() => expect(b).toBeEnabled())
+      return b
     })()
     vi.useFakeTimers()
     await act(async () => {
@@ -606,7 +723,7 @@ describe("AgentFolderDrop image build", () => {
     expect(checkbox).toBeDisabled()
     expect(checkbox).not.toBeChecked()
     expect(screen.getByText(/set spec\.source\.image/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Register agent" }))
+    await clickConfirm()
     expect(await screen.findByText("Registered helloagent")).toBeInTheDocument()
     expect(startImageBuild).not.toHaveBeenCalled()
   })

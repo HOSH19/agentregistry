@@ -7,28 +7,28 @@ import { RejectedUploadCard, RejectedUploadDetail } from "../rejected-upload"
 import type { RejectedUpload } from "@/lib/rejected-uploads"
 
 const upload: RejectedUpload = {
-  id: "default/fail-owner-declared:1.0.0",
-  name: "fail-owner-declared",
+  id: "default/fail-identity:1.0.0",
+  name: "fail-identity",
   namespace: "default",
   tag: "1.0.0",
   description: "Missing an owner.",
   rejectedAt: "2026-12-03T06:00:00Z",
-  error: "compliance: [owner-declared] spec.standard.owner is required",
+  error: "compliance: [identity] spec.standard.owner is required",
   compliance: {
-    profile: "agent-standard/v1",
+    profile: "agent-standard/v2",
     passed: false,
     results: [
-      { id: "owner-declared", description: "A responsible owner is named.", status: "fail" },
-      { id: "risk-tier-set", description: "A risk tier is declared.", status: "pass" },
+      { id: "identity", description: "A responsible owner is named.", gate: "apply", severity: "error", status: "fail", message: "spec.standard.owner is required" },
+      { id: "classification", description: "A risk tier is declared.", gate: "apply", severity: "error", status: "pass" },
     ],
   },
 }
 
 describe("RejectedUploadCard", () => {
-  it("shows the agent and how many criteria failed", () => {
+  it("shows the agent and how many checks failed", () => {
     render(<RejectedUploadCard upload={upload} onClick={vi.fn()} onDismiss={vi.fn()} />)
-    expect(screen.getByText("fail-owner-declared")).toBeInTheDocument()
-    expect(screen.getByText("Rejected: 1 criterion failed")).toBeInTheDocument()
+    expect(screen.getByText("fail-identity")).toBeInTheDocument()
+    expect(screen.getByText("Rejected: 1 check failed")).toBeInTheDocument()
   })
 
   it("falls back to a plain label without a report", () => {
@@ -40,7 +40,7 @@ describe("RejectedUploadCard", () => {
     const onClick = vi.fn()
     const onDismiss = vi.fn()
     render(<RejectedUploadCard upload={upload} onClick={onClick} onDismiss={onDismiss} />)
-    await userEvent.click(screen.getByRole("button", { name: "Dismiss fail-owner-declared" }))
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss fail-identity" }))
     expect(onDismiss).toHaveBeenCalledOnce()
     expect(onClick).not.toHaveBeenCalled()
   })
@@ -48,23 +48,24 @@ describe("RejectedUploadCard", () => {
   it("opens the detail when the card is clicked", async () => {
     const onClick = vi.fn()
     render(<RejectedUploadCard upload={upload} onClick={onClick} onDismiss={vi.fn()} />)
-    await userEvent.click(screen.getByText("fail-owner-declared"))
+    await userEvent.click(screen.getByText("fail-identity"))
     expect(onClick).toHaveBeenCalledOnce()
   })
 })
 
 describe("RejectedUploadDetail", () => {
-  it("lists every criterion with a tick or cross", () => {
+  it("lists every check with a tick or cross, and opens the failed one", () => {
     render(<RejectedUploadDetail upload={upload} />)
     expect(screen.getByText("Not added to the registry")).toBeInTheDocument()
     expect(screen.getByText("Rejected: does not meet the standard")).toBeInTheDocument()
     expect(screen.getByText("A responsible owner is named.")).toBeInTheDocument()
-    expect(screen.getByText("A risk tier is declared.")).toBeInTheDocument()
+    expect(screen.getByText("spec.standard.owner is required")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Classification/ })).toHaveAttribute("aria-expanded", "false")
     expect(screen.getAllByText("Fail").length).toBeGreaterThan(0)
     expect(screen.getByText("Pass")).toBeInTheDocument()
   })
 
-  it("shows the server error when the criteria list is unavailable", () => {
+  it("shows the server error when the checks list is unavailable", () => {
     render(<RejectedUploadDetail upload={{ ...upload, compliance: undefined }} />)
     expect(screen.getByText(upload.error)).toBeInTheDocument()
   })

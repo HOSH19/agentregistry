@@ -1,4 +1,4 @@
-# Local override for trying agent-standard/v1. The image is the one built
+# Local override for trying agent-standard/v2. The image is the one built
 # from this checkout (`docker build -f docker/server.Dockerfile -t agentregistry-server:local .`).
 services:
   agentregistry:

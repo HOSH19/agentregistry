@@ -87,7 +87,7 @@ func TestComplianceControllerRecordsCondition(t *testing.T) {
 		t.Fatalf("second pass = %s %s %v", again, message, err)
 	}
 
-	c.Profile.Version = "agent-standard/v2"
+	c.Profile.Version = "agent-standard/v3"
 	if c.reconciled(got) {
 		t.Fatal("a profile version change should requeue the agent")
 	}

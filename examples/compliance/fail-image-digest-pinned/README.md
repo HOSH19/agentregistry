@@ -1,8 +1,8 @@
 # fail-image-digest-pinned
 
-Fails `image-digest-pinned`: the declarations are complete, but spec.source.image uses a tag instead of an @sha256 digest.
+Fails check 3, `pinned-image`: the declarations are complete, but spec.source.image uses a tag instead of an @sha256 digest.
 
-**Expected result:** Rejected on upload with a compliance error naming `image-digest-pinned`.
+**Expected result:** Rejected on upload. The preview shows **Pinned image** crossed, and the agent is never built or registered.
 
 The folder holds a working Google ADK support agent (`fail_image_digest_pinned/agent.py`) on the
 Kagent ADK base image. It needs `OPENAI_API_KEY` at runtime. The image named

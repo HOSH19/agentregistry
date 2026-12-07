@@ -1,6 +1,6 @@
 package v1alpha1
 
-// This file describes the agent-standard/v1 declarations on an Agent (spec.standard)
+// This file describes the agent-standard/v2 declarations on an Agent (spec.standard)
 // and the compliance report stored on its status, with their validation.
 
 import (

@@ -21,7 +21,7 @@ func TestComplianceFailure(t *testing.T) {
 	deployment := &v1alpha1.Deployment{}
 
 	message, blocked := gated.complianceFailure(agent, deployment)
-	if !blocked || !strings.Contains(message, "[high-risk-oversight]") {
+	if !blocked || !strings.Contains(message, "[high-risk-evidence]") {
 		t.Fatalf("blocked=%v message=%q", blocked, message)
 	}
 	if _, blocked := open.complianceFailure(agent, deployment); blocked {

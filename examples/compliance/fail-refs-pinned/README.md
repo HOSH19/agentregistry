@@ -1,8 +1,8 @@
 # fail-refs-pinned
 
-Fails `refs-pinned`: the declarations are complete, but spec.skills references a skill without naming a tag.
+Fails check 4, `pinned-dependencies`: the declarations are complete, but spec.skills references a skill without naming a tag.
 
-**Expected result:** Rejected on upload with a compliance error naming `refs-pinned`. The skill must exist first, otherwise the upload fails earlier on the missing reference: apply `prerequisite-skill.yaml` in this folder with `arctl apply -f prerequisite-skill.yaml`.
+**Expected result:** Rejected on upload. The preview shows **Pinned dependencies** crossed, and the agent is never built or registered. The skill must exist first, otherwise the upload fails earlier on the missing reference: apply `prerequisite-skill.yaml` in this folder with `arctl apply -f prerequisite-skill.yaml`.
 
 The folder holds a working Google ADK support agent (`fail_refs_pinned/agent.py`) on the
 Kagent ADK base image. It needs `OPENAI_API_KEY` at runtime. The image named

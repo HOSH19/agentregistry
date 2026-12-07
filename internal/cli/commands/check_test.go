@@ -34,7 +34,7 @@ spec:
 	if err == nil || !strings.Contains(err.Error(), "compliance check failed") {
 		t.Fatalf("error = %v", err)
 	}
-	if !strings.Contains(stdout.String(), "metadata-complete") || !strings.Contains(stdout.String(), "fail") {
+	if !strings.Contains(stdout.String(), "identity") || !strings.Contains(stdout.String(), "fail") {
 		t.Fatalf("stdout = %s", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "does not prove") {
@@ -80,10 +80,10 @@ spec:
 }
 
 // TestCheckHelpMentionsProfile checks the command help names the agent-
-// standard/v1 profile.
+// standard/v2 profile.
 func TestCheckHelpMentionsProfile(t *testing.T) {
 	cmd := NewCheckCmd()
-	if !strings.Contains(cmd.Long, "agent-standard/v1") {
+	if !strings.Contains(cmd.Long, "agent-standard/v2") {
 		t.Fatal(cmd.Long)
 	}
 }

@@ -74,11 +74,11 @@ describe("rejected uploads", () => {
     expect(loadRejectedUploads().map((e) => e.name)).toEqual(["ok"])
   })
 
-  it("counts failed criteria only when the report is known", () => {
+  it("counts failed upload checks only when the report is known, ignoring deploy checks", () => {
     expect(failedCriteria(upload("a"))).toBeUndefined()
     expect(
       failedCriteria(upload("a", {
-        compliance: { results: [{ id: "x", status: "fail" }, { id: "y", status: "pass" }, { id: "z", status: "fail" }] },
+        compliance: { results: [{ id: "x", status: "fail" }, { id: "y", status: "pass" }, { id: "z", status: "fail" }, { id: "d", gate: "deploy", status: "fail" }] },
       })),
     ).toBe(2)
   })

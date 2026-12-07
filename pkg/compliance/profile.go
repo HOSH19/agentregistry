@@ -63,7 +63,7 @@ type Profile struct {
 	Rules      []Rule `yaml:"rules" json:"-"`
 }
 
-// DefaultProfile returns the embedded agent-standard/v1 profile.
+// DefaultProfile returns the embedded agent-standard/v2 profile.
 func DefaultProfile() Profile {
 	return defaultProfile
 }

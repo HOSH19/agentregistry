@@ -22,17 +22,19 @@ type checkFunc func(Input) outcome
 // A profile file chooses which of these run, and how they are gated and
 // mapped onto frameworks. Adding a new check is a code change; relabeling
 // or dropping one is a profile change.
+//
+// The first five are the upload checks. Each one groups related conditions
+// so a report stays short: identity, classification, pinned image, pinned
+// dependencies, and high-risk safeguards. The last two only make sense at
+// deploy time.
 var checks = map[string]checkFunc{
-	"metadata-complete":       checkMetadataComplete,
-	"owner-declared":          checkOwnerDeclared,
-	"risk-tier-set":           checkRiskTier,
-	"data-classification-set": checkDataClassification,
-	"image-digest-pinned":     checkImageDigest,
-	"refs-pinned":             checkRefsPinned,
-	"refs-not-floating":       checkRefsNotFloating,
-	"high-risk-oversight":     checkHighRiskOversight,
-	"high-risk-evidence":      checkHighRiskEvidence,
-	"model-ref-present":       checkModelRef,
+	"identity":             checkIdentity,
+	"classification":       checkClassification,
+	"pinned-image":         checkImageDigest,
+	"pinned-dependencies":  checkPinnedDependencies,
+	"high-risk-safeguards": checkHighRiskSafeguards,
+	"high-risk-evidence":   checkHighRiskEvidence,
+	"model-ref-present":    checkModelRef,
 }
 
 // pass returns a passing outcome with message.
@@ -41,6 +43,52 @@ func pass(message string) outcome { return outcome{status: StatusPass, message: 
 func fail(message string) outcome { return outcome{status: StatusFail, message: message} }
 // skip returns a skipped outcome with message.
 func skip(message string) outcome { return outcome{status: StatusSkip, message: message} }
+
+// combine runs sub-checks in order and returns one outcome. If any sub-check
+// fails the result fails and lists every failure, so the author can fix them
+// in one pass. Otherwise it passes and lists what held.
+func combine(in Input, subs ...checkFunc) outcome {
+	var failed, passed []string
+	for _, sub := range subs {
+		out := sub(in)
+		if out.status == StatusFail {
+			failed = append(failed, out.message)
+			continue
+		}
+		passed = append(passed, out.message)
+	}
+	if len(failed) > 0 {
+		return fail(strings.Join(failed, "; "))
+	}
+	return pass(strings.Join(passed, "; "))
+}
+
+// checkIdentity requires a named owner and the OASF description fields.
+func checkIdentity(in Input) outcome {
+	return combine(in, checkOwnerDeclared, checkMetadataComplete)
+}
+
+// checkClassification requires a risk tier and a data classification.
+func checkClassification(in Input) outcome {
+	return combine(in, checkRiskTier, checkDataClassification)
+}
+
+// checkPinnedDependencies requires every composition ref to name a tag other
+// than latest.
+func checkPinnedDependencies(in Input) outcome {
+	return combine(in, checkRefsPinned, checkRefsNotFloating)
+}
+
+// checkHighRiskSafeguards requires high-risk agents to declare human
+// oversight and to list their evidence attestations. Other agents pass.
+// Approval of the evidence digests is a separate deploy-time rule.
+func checkHighRiskSafeguards(in Input) outcome {
+	st := standardOf(in)
+	if st == nil || st.RiskTier != v1alpha1.RiskTierHigh {
+		return pass("not a high-risk agent")
+	}
+	return combine(in, checkHighRiskOversight, checkEvidenceListed)
+}
 
 // standardOf returns the agent's spec.standard block, or nil when the agent or
 // block is absent.
@@ -231,9 +279,31 @@ func checkHighRiskEvidence(in Input) outcome {
 	if st == nil || st.RiskTier != v1alpha1.RiskTierHigh {
 		return pass("not a high-risk agent")
 	}
-	required := []string{"eval-report", "model-card"}
+	if problems := evidenceProblems(in, st, true); len(problems) > 0 {
+		return fail(strings.Join(problems, "; "))
+	}
+	return pass("eval-report and model-card digests are approved")
+}
+
+// checkEvidenceListed requires eval-report and model-card attestations with
+// sha256 digests on a high-risk agent, without looking at approvals. It is the
+// upload-time half of the evidence requirement.
+func checkEvidenceListed(in Input) outcome {
+	st := standardOf(in)
+	if st == nil || st.RiskTier != v1alpha1.RiskTierHigh {
+		return pass("not a high-risk agent")
+	}
+	if problems := evidenceProblems(in, st, false); len(problems) > 0 {
+		return fail(strings.Join(problems, "; "))
+	}
+	return pass("eval-report and model-card digests are listed")
+}
+
+// evidenceProblems lists what is wrong with the required attestations. With
+// requireApproval it also reports digests no registry admin has approved.
+func evidenceProblems(in Input, st *v1alpha1.AgentStandard, requireApproval bool) []string {
 	var problems []string
-	for _, typ := range required {
+	for _, typ := range []string{"eval-report", "model-card"} {
 		att, ok := attestationByType(st.Attestations, typ)
 		if !ok {
 			problems = append(problems, typ+" is missing")
@@ -243,14 +313,11 @@ func checkHighRiskEvidence(in Input) outcome {
 			problems = append(problems, typ+" needs a sha256 digest")
 			continue
 		}
-		if !attestationApproved(in.Agent, typ, att.Digest) {
+		if requireApproval && !attestationApproved(in.Agent, typ, att.Digest) {
 			problems = append(problems, typ+" digest is not approved")
 		}
 	}
-	if len(problems) > 0 {
-		return fail(strings.Join(problems, "; "))
-	}
-	return pass("eval-report and model-card digests are approved")
+	return problems
 }
 
 // attestationByType returns the first attestation of the given type.

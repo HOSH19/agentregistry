@@ -14,11 +14,16 @@
 //     log is shown. Only when it succeeds is the Agent registered.
 //   - Otherwise the Agent is registered directly via POST /v0/apply (SDK
 //     `applyBatch`); spec.source.image must then already be built and pushed.
-// Before registering, the manifest is checked with POST /v0/compliance/check.
-// Any failed criterion (apply or deploy time) is a rejection, and so is a
-// "compliance: ..." error from the apply endpoint. A rejection is not shown as
-// a dialog error: the dialog closes, a warning toast appears, and the upload is
-// recorded on the page's Rejected tab (lib/rejected-uploads.ts).
+// As soon as the folder is loaded, the manifest is checked with
+// POST /v0/compliance/check and the upload checks are listed in the preview,
+// each with a small dropdown that explains it. This happens before anything is
+// built or registered. A failed upload check blocks the build and the
+// registration: the confirm button becomes "Move to Rejected", which closes the
+// dialog, shows a warning toast, and records the upload on the page's Rejected
+// tab (lib/rejected-uploads.ts). A "compliance: ..." error from the apply
+// endpoint is handled the same way. Deploy-time checks do not reject an upload.
+// If the check endpoint cannot be reached, the upload may continue and the
+// server decides.
 // Nothing besides agent.yaml is read or uploaded before the user confirms.
 //
 // Props:
@@ -47,6 +52,9 @@ import {
 } from "@/lib/agent-folder"
 import type { Agent } from "@/lib/api/types.gen"
 import { checkAgentManifest, isComplianceRejection } from "@/lib/compliance-api"
+import { ChecksList } from "@/components/check-list"
+import { groupChecks, rejectionMessage, uploadFailures } from "@/lib/upload-checks"
+import type { AgentComplianceView } from "@/lib/ui-shims"
 import {
   recordRejectedUpload,
   rejectedId,
@@ -80,6 +88,13 @@ interface Loaded {
 }
 
 type BuildStage = "packing" | "building" | "pushing"
+
+/** State of the upload checks that run as soon as a folder is loaded. */
+type Precheck =
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "done"; report: AgentComplianceView }
+  | { status: "unavailable" }
 
 type Step =
   | { kind: "idle" }
@@ -149,6 +164,7 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
   const [buildEnabled, setBuildEnabled] = useState(false)
   const [buildChecked, setBuildChecked] = useState(true)
   const [buildLog, setBuildLog] = useState("")
+  const [precheck, setPrecheck] = useState<Precheck>({ status: "idle" })
   const inputRef = useRef<HTMLInputElement>(null)
   const logRef = useRef<HTMLPreElement>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -192,6 +208,25 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
     if (el) el.scrollTop = el.scrollHeight
   }, [buildLog, step.kind])
 
+  // Run the upload checks as soon as a folder is loaded, before anything is built or registered.
+  // If the check cannot run, the upload may continue and the server decides.
+  const previewResource = step.kind === "preview" ? step.resource : null
+  useEffect(() => {
+    if (!previewResource) return
+    let cancelled = false
+    setPrecheck({ status: "checking" })
+    checkAgentManifest(previewResource)
+      .then((report) => {
+        if (!cancelled) setPrecheck({ status: "done", report })
+      })
+      .catch(() => {
+        if (!cancelled) setPrecheck({ status: "unavailable" })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [previewResource])
+
   const reset = useCallback(() => {
     generation.current++
     clearTimeout(closeTimer.current)
@@ -205,6 +240,7 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
     setBuildEnabled(false)
     setBuildChecked(true)
     setBuildLog("")
+    setPrecheck({ status: "idle" })
     if (inputRef.current) inputRef.current.value = ""
   }, [])
 
@@ -285,12 +321,12 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
       compliance,
       standard: spec?.standard,
     })
-    const failed = compliance?.results?.filter((r) => r.status === "fail").length
+    const failed = compliance ? uploadFailures(compliance).length : undefined
     toast.warning(`${name} was not added`, {
       description:
-        failed === undefined
+        failed === undefined || failed === 0
           ? `It does not meet the standard. See the Rejected tab.`
-          : `It failed ${failed} ${failed === 1 ? "criterion" : "criteria"}. See the Rejected tab.`,
+          : `It failed ${failed} ${failed === 1 ? "check" : "checks"}. See the Rejected tab.`,
     })
     onRejected?.()
     close()
@@ -310,14 +346,9 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
       precheck = undefined
     }
     if (gen !== generation.current) return
-    if (precheck && precheck.passed !== true) {
-      const failures = (precheck.results ?? []).filter((r) => r.status === "fail")
-      const message =
-        "compliance: " +
-        (failures.length > 0
-          ? failures.map((r) => `[${r.id}] ${r.description ?? r.id}`).join("; ")
-          : "does not meet the standard")
-      await recordRejection(loaded, message, gen, precheck)
+    const failures = uploadFailures(precheck)
+    if (precheck && failures.length > 0) {
+      await recordRejection(loaded, rejectionMessage(failures), gen, precheck)
       return
     }
     try {
@@ -401,8 +432,15 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
 
   const handleConfirm = () => {
     if (step.kind !== "preview" || inFlight.current) return // prevents double submit
+    if (precheck.status === "checking" || precheck.status === "idle") return // wait for the upload checks
     inFlight.current = true
     const { resource, summary, buildContext } = step
+    // A failed upload check ends the flow here: nothing is built or registered.
+    const failures = precheck.status === "done" ? uploadFailures(precheck.report) : []
+    if (precheck.status === "done" && failures.length > 0) {
+      void recordRejection({ resource, summary, buildContext }, rejectionMessage(failures), generation.current, precheck.report)
+      return
+    }
     const image = summary.image
     if (buildChecked && image && canBuild(buildContext)) {
       void runBuild({ resource, summary, buildContext }, image)
@@ -437,6 +475,11 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
   const buildOffered = canBuild(buildContext)
   const buildOn = buildOffered && buildChecked && Boolean(buildImage)
   const buildStep = step.kind === "building" || step.kind === "build-failed" ? step : null
+  // The upload checks run on load. A failure blocks the build and the registration.
+  const previewFailures = step.kind === "preview" && precheck.status === "done" ? uploadFailures(precheck.report) : []
+  const blocked = previewFailures.length > 0
+  // "idle" is the moment between loading a folder and the checks starting.
+  const checking = step.kind === "preview" && (precheck.status === "checking" || precheck.status === "idle")
 
   return (
     <>
@@ -548,6 +591,33 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
                 </ul>
               )}
 
+              <section className="space-y-2" aria-label="Upload checks" data-testid="upload-checks">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-medium">Upload checks</h3>
+                  <span className="text-xs text-muted-foreground" role="status">
+                    {precheck.status === "checking" && "Running checks\u2026"}
+                    {precheck.status === "done" &&
+                      (() => {
+                        const { checks } = groupChecks(precheck.report.results ?? [])
+                        const passed = checks.filter((c) => c.result.status === "pass").length
+                        return `${passed} of ${checks.length} passed`
+                      })()}
+                  </span>
+                </div>
+                {precheck.status === "unavailable" && (
+                  <p className="text-xs text-muted-foreground" data-testid="checks-unavailable">
+                    The checks could not run here. The server checks the agent when you register it.
+                  </p>
+                )}
+                {precheck.status === "done" && <ChecksList results={precheck.report.results ?? []} />}
+                {blocked && (
+                  <p className="text-xs text-red-600 dark:text-red-400" data-testid="checks-blocked">
+                    {plural(previewFailures.length, "check")} failed, so this agent will not be built or registered. Move
+                    it to Rejected, or fix agent.yaml and drop the folder again.
+                  </p>
+                )}
+              </section>
+
               {buildEnabled && buildContext?.error && (
                 <p className="text-xs text-muted-foreground" data-testid="build-unavailable">
                   The image cannot be built from this folder: {buildContext.error} The agent can still be registered.
@@ -558,7 +628,7 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
                   No Dockerfile was found at the top level of this folder, so the agent will only be registered.
                 </p>
               )}
-              {buildOffered && buildContext && (
+              {buildOffered && buildContext && !blocked && (
                 <div className="space-y-2 rounded-md border p-3" data-testid="build-option">
                   <div className="flex items-start gap-2">
                     <Checkbox
@@ -596,7 +666,7 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
                 </div>
               )}
 
-              {!buildOn && (
+              {!buildOn && !blocked && (
                 <p className="text-xs text-muted-foreground">
                   Only agent.yaml is read. The image must already be built and pushed.
                 </p>
@@ -614,12 +684,14 @@ export function AgentFolderDrop({ onRegistered, onRejected, className }: AgentFo
                 <Button type="button" variant="ghost" onClick={handleClose} disabled={submitting}>
                   Cancel
                 </Button>
-                <Button type="button" onClick={handleConfirm} disabled={submitting}>
+                <Button type="button" onClick={handleConfirm} disabled={submitting || checking}>
                   {submitting ? (
                     <>
                       <Loader2 className="h-4 w-4 mr-2 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                       Registering&hellip;
                     </>
+                  ) : blocked ? (
+                    "Move to Rejected"
                   ) : buildOn ? (
                     "Build and register agent"
                   ) : (

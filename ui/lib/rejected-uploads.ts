@@ -4,6 +4,7 @@
  */
 
 import type { AgentComplianceView, AgentStandard } from "@/lib/ui-shims"
+import { uploadFailures } from "@/lib/upload-checks"
 
 export const REJECTED_STORAGE_KEY = "agentregistry.rejectedUploads"
 const MAX_ENTRIES = 50
@@ -77,9 +78,8 @@ export function removeRejectedUpload(id: string): RejectedUpload[] {
   return save(loadRejectedUploads().filter((e) => e.id !== id))
 }
 
-/** Number of criteria the entry failed, or undefined when only the error text is known. */
+/** Number of upload checks the entry failed, or undefined when only the error text is known. */
 export function failedCriteria(entry: RejectedUpload): number | undefined {
-  const results = entry.compliance?.results
-  if (!results) return undefined
-  return results.filter((r) => r.status === "fail").length
+  if (!entry.compliance?.results) return undefined
+  return uploadFailures(entry.compliance).length
 }

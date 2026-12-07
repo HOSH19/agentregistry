@@ -1,10 +1,10 @@
 package compliance
 
-// This file embeds the default agent-standard/v1 profile and loads it at startup.
+// This file embeds the default agent-standard/v2 profile and loads it at startup.
 
 import _ "embed"
 
-//go:embed profiles/agent-standard-v1.yaml
+//go:embed profiles/agent-standard-v2.yaml
 var defaultProfileYAML []byte
 
 var defaultProfile Profile
@@ -15,7 +15,7 @@ var defaultProfile Profile
 func init() {
 	profile, err := parseProfile(defaultProfileYAML)
 	if err != nil {
-		panic("agent-standard/v1: " + err.Error())
+		panic("agent-standard/v2: " + err.Error())
 	}
 	defaultProfile = profile
 }

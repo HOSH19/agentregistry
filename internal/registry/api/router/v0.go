@@ -77,7 +77,7 @@ type RouteOptions struct {
 	// endpoint stays available either way.
 	ComplianceEnabled bool
 	// ComplianceProfile is the profile the gates evaluate. Nil uses the
-	// embedded agent-standard/v1 profile for the report endpoint only.
+	// embedded agent-standard/v2 profile for the report endpoint only.
 	ComplianceProfile *compliance.Profile
 
 	// PerKindHooks injects per-kind Authorize + ListFilter

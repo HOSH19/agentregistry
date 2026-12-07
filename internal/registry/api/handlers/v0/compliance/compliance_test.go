@@ -71,7 +71,7 @@ func TestGetCompliancePreviewsWhenDisabled(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Enforced || body.Passed || body.Profile != "agent-standard/v1" {
+	if body.Enforced || body.Passed || body.Profile != "agent-standard/v2" {
 		t.Fatalf("body = %#v", body)
 	}
 	if body.Disclaimer == "" {
@@ -113,11 +113,11 @@ func TestCheckManifestEvaluatesWithoutStoring(t *testing.T) {
 	}{
 		{"complete manifest passes", manifest(complete, nil), http.StatusOK, true, nil},
 		{"missing standard fails apply rules", manifest(map[string]any{}, nil), http.StatusOK, false,
-			[]string{"metadata-complete", "owner-declared", "risk-tier-set", "data-classification-set"}},
+			[]string{"identity", "classification"}},
 		{"unpinned image fails", manifest(map[string]any{
 			"source":   map[string]any{"image": "ghcr.io/acme/bot:latest"},
 			"standard": complete["standard"],
-		}, nil), http.StatusOK, false, []string{"image-digest-pinned"}},
+		}, nil), http.StatusOK, false, []string{"pinned-image"}},
 		{"client status cannot approve evidence", manifest(map[string]any{
 			"standard": map[string]any{
 				"owner": "platform-team", "domains": []string{"support"}, "oasfSkills": []string{"nlp/dialogue"},

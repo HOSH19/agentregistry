@@ -42,7 +42,7 @@ export function RejectedUploadCard({
           <h3 className="text-lg font-semibold truncate">{upload.name}</h3>
           <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
             <X className="h-3.5 w-3.5" aria-hidden="true" />
-            {failed === undefined ? "Rejected" : `Rejected: ${failed} ${failed === 1 ? "criterion" : "criteria"} failed`}
+            {failed === undefined || failed === 0 ? "Rejected" : `Rejected: ${failed} ${failed === 1 ? "check" : "checks"} failed`}
           </span>
         </div>
 

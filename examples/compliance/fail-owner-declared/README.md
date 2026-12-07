@@ -1,8 +1,8 @@
 # fail-owner-declared
 
-Fails `owner-declared`: every other declaration is present, but no owner is named.
+Fails check 1, `identity`: every other declaration is present, but no owner is named.
 
-**Expected result:** Rejected on upload with a compliance error naming `owner-declared`.
+**Expected result:** Rejected on upload. The preview shows **Identity** crossed, and the agent is never built or registered.
 
 The folder holds a working Google ADK support agent (`fail_owner_declared/agent.py`) on the
 Kagent ADK base image. It needs `OPENAI_API_KEY` at runtime. The image named

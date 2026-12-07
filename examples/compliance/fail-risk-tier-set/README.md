@@ -1,8 +1,8 @@
 # fail-risk-tier-set
 
-Fails `risk-tier-set`: every other declaration is present, but no risk tier is set.
+Fails check 2, `classification`: every other declaration is present, but no risk tier is set.
 
-**Expected result:** Rejected on upload with a compliance error naming `risk-tier-set`.
+**Expected result:** Rejected on upload. The preview shows **Classification** crossed, and the agent is never built or registered.
 
 The folder holds a working Google ADK support agent (`fail_risk_tier_set/agent.py`) on the
 Kagent ADK base image. It needs `OPENAI_API_KEY` at runtime. The image named

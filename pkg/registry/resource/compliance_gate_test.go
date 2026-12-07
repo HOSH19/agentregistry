@@ -20,7 +20,7 @@ func TestApplyCoreComplianceGate(t *testing.T) {
 	t.Run("failure", func(t *testing.T) {
 		_, ae := applyCore(context.Background(), nil, agent, applyOpts{
 			Compliance: func(context.Context, v1alpha1.Object) error {
-				return errors.New("[metadata-complete] spec.standard is required")
+				return errors.New("[identity] spec.standard.owner is required")
 			},
 		}, true)
 		if ae == nil || ae.Stage != stageCompliance {
