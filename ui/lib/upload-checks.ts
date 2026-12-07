@@ -22,6 +22,26 @@ const CHECK_TITLES: Record<string, string> = {
   "model-ref-present": "Model reference",
 }
 
+/**
+ * What a check looks at. "declared" checks that the author has stated a fact (an owner, a risk
+ * tier, human oversight) and that it is filled in. "structure" checks the form of what the files
+ * say: whether an image is a digest and whether each reference names a tag.
+ */
+export type CheckKind = "declared" | "structure"
+
+const CHECK_KINDS: Record<string, CheckKind> = {
+  identity: "declared",
+  classification: "declared",
+  "pinned-image": "structure",
+  "pinned-dependencies": "structure",
+  "high-risk-safeguards": "declared",
+}
+
+/** Returns whether a check reads declarations or file structure. Unknown checks count as declarations. */
+export function checkKind(id: string): CheckKind {
+  return CHECK_KINDS[id] ?? "declared"
+}
+
 /** Returns a short display name for a check, falling back to its id in sentence case. */
 export function checkTitle(id: string): string {
   const known = CHECK_TITLES[id]

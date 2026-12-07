@@ -13,7 +13,7 @@
 
 import { useId, useState } from "react"
 import { Check, ChevronDown, Minus, X } from "lucide-react"
-import { checkTitle, groupChecks, type CheckResult, type UploadCheck } from "@/lib/upload-checks"
+import { checkKind, checkTitle, groupChecks, type CheckKind, type CheckResult, type UploadCheck } from "@/lib/upload-checks"
 import { cn } from "@/lib/utils"
 
 type Mark = {
@@ -109,16 +109,42 @@ function CheckRow({ check }: { check: UploadCheck }) {
   )
 }
 
-/** Lists the upload checks of a report, with deploy-time checks folded into the last one. */
+/** The two groups the upload checks fall into, in the order they are shown. */
+const GROUPS: Array<{ kind: CheckKind; heading: string; hint: string }> = [
+  {
+    kind: "declared",
+    heading: "Declarations",
+    hint: "What the author states about the agent. The registry checks that it is filled in.",
+  },
+  {
+    kind: "structure",
+    heading: "File structure",
+    hint: "What the files say. The registry checks the form of each image digest and reference.",
+  },
+]
+
+/** Lists the upload checks of a report in two groups, with deploy-time checks folded into the last one. */
 export function ChecksList({ results }: { results: CheckResult[] }) {
   const { checks, unattached } = groupChecks(results)
   return (
-    <div className="space-y-2">
-      <ul className="divide-y rounded-lg border" aria-label="Upload checks">
-        {checks.map((check) => (
-          <CheckRow key={`${check.result.id}:${check.result.status}`} check={check} />
-        ))}
-      </ul>
+    <div className="space-y-4">
+      {GROUPS.map((group) => {
+        const rows = checks.filter((check) => checkKind(check.result.id) === group.kind)
+        if (rows.length === 0) return null
+        return (
+          <div key={group.kind} className="space-y-1.5">
+            <div>
+              <p className="text-xs font-medium">{group.heading}</p>
+              <p className="text-[11px] text-muted-foreground">{group.hint}</p>
+            </div>
+            <ul className="divide-y rounded-lg border" aria-label={group.heading}>
+              {rows.map((check) => (
+                <CheckRow key={`${check.result.id}:${check.result.status}`} check={check} />
+              ))}
+            </ul>
+          </div>
+        )
+      })}
       {unattached.length > 0 && (
         <p className="text-xs text-muted-foreground">
           Also checked at deploy: {unattached.map((item) => checkTitle(item.id)).join(", ")}.

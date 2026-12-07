@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest"
 import {
+  checkKind,
   checkTitle,
   groupChecks,
   isDeployCheck,
@@ -23,6 +24,19 @@ describe("checkTitle", () => {
     ["some-new-rule", "Some new rule"],
   ])("names %s as %s", (id, title) => {
     expect(checkTitle(id)).toBe(title)
+  })
+})
+
+describe("checkKind", () => {
+  it.each([
+    ["identity", "declared"],
+    ["classification", "declared"],
+    ["high-risk-safeguards", "declared"],
+    ["pinned-image", "structure"],
+    ["pinned-dependencies", "structure"],
+    ["some-new-rule", "declared"],
+  ])("puts %s under %s", (id, kind) => {
+    expect(checkKind(id)).toBe(kind)
   })
 })
 

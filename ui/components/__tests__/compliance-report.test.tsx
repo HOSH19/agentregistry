@@ -1,6 +1,6 @@
 /** Tests that ComplianceReport shows the upload checks with dropdowns, plus deploy-time items. */
 
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, it, expect } from "vitest"
 import { ComplianceReport } from "../compliance-report"
 
@@ -81,6 +81,40 @@ describe("ComplianceReport", () => {
       ],
     }} />)
     expect(screen.getByText("Passes the upload checks")).toBeInTheDocument()
+  })
+
+  it("splits the checks into declarations and file structure", () => {
+    render(<ComplianceReport compliance={{
+      passed: false,
+      profile: "agent-standard/v2",
+      results: [
+        { id: "identity", description: "Someone is accountable.", gate: "apply", severity: "error", status: "pass" },
+        { id: "classification", description: "Risk is declared.", gate: "apply", severity: "error", status: "pass" },
+        { id: "pinned-image", description: "The image is pinned.", gate: "apply", severity: "error", status: "fail", message: "no digest" },
+        { id: "pinned-dependencies", description: "Refs name a tag.", gate: "apply", severity: "error", status: "pass" },
+        { id: "high-risk-safeguards", description: "Oversight is declared.", gate: "apply", severity: "error", status: "pass" },
+      ],
+    }} />)
+
+    const declared = screen.getByRole("list", { name: "Declarations" })
+    const structure = screen.getByRole("list", { name: "File structure" })
+    expect(within(declared).getByRole("button", { name: /Identity/ })).toBeInTheDocument()
+    expect(within(declared).getByRole("button", { name: /Classification/ })).toBeInTheDocument()
+    expect(within(declared).getByRole("button", { name: /High-risk safeguards/ })).toBeInTheDocument()
+    expect(within(declared).queryByRole("button", { name: /Pinned/ })).not.toBeInTheDocument()
+    expect(within(structure).getByRole("button", { name: /Pinned image/ })).toBeInTheDocument()
+    expect(within(structure).getByRole("button", { name: /Pinned dependencies/ })).toBeInTheDocument()
+    expect(screen.getByText("agent-standard/v2 · 4 of 5 checks passed")).toBeInTheDocument()
+  })
+
+  it("omits a group that has no checks", () => {
+    render(<ComplianceReport compliance={{
+      passed: true,
+      profile: "agent-standard/v2",
+      results: [{ id: "identity", description: "Someone is accountable.", gate: "apply", severity: "error", status: "pass" }],
+    }} />)
+    expect(screen.getByRole("list", { name: "Declarations" })).toBeInTheDocument()
+    expect(screen.queryByRole("list", { name: "File structure" })).not.toBeInTheDocument()
   })
 
   it("labels a refused upload as rejected", () => {
