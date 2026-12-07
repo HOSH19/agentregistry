@@ -5,13 +5,10 @@ import { AgentResponse } from "@/lib/admin-api"
 import { getAgentCompliance } from "@/lib/compliance-api"
 import type { AgentComplianceView } from "@/lib/ui-shims"
 import { ComplianceReport } from "@/components/compliance-report"
-import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Calendar,
   Bot,
-  Code,
   Clock,
   Github,
   ExternalLink,
@@ -24,15 +21,12 @@ interface AgentDetailProps {
 }
 
 export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
-  const [activeTab, setActiveTab] = useState("overview")
   const [selectedTag, setSelectedTag] = useState<AgentResponse>(agent)
 
   const allTags = allTagsProp || [agent]
 
   const { agent: agentData, _meta } = selectedTag
   const official = _meta?.['io.modelcontextprotocol.registry/official']
-  const source = agentData.source
-
   const storedCompliance = agentData.compliance
   const liveKey = `${agentData.namespace ?? "default"}/${agentData.name}:${agentData.tag}`
   const [live, setLive] = useState<{ key: string; report: AgentComplianceView } | null>(null)
@@ -80,9 +74,6 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
             <div className="flex items-center gap-2 mb-1">
               <h1 className="text-2xl font-bold truncate">{agentData.name}</h1>
             </div>
-            {agentData.description && (
-              <p className="text-[15px] text-muted-foreground">{agentData.description}</p>
-            )}
           </div>
         </div>
 
@@ -109,15 +100,6 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
 
         {/* Quick info */}
         <div className="flex flex-wrap gap-2">
-          <span className="flex items-center gap-1.5 px-2.5 py-1 bg-muted rounded text-sm">
-            <span className="font-mono">{agentData.tag}</span>
-            {allTags.length > 1 && (
-              <Badge variant="secondary" className="text-[10px] px-1 py-0 h-3.5">{allTags.length} total</Badge>
-            )}
-          </span>
-          <span className="flex items-center gap-1.5 px-2.5 py-1 bg-muted rounded text-sm">
-            {agentData.status}
-          </span>
           {official?.publishedAt && (
             <span className="flex items-center gap-1.5 px-2.5 py-1 bg-muted rounded text-sm">
               <Calendar className="h-3 w-3 text-muted-foreground" />
@@ -132,14 +114,7 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
           )}
         </div>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="mb-4">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="technical">Technical</TabsTrigger>
-            <TabsTrigger value="raw">Raw</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="overview" className="space-y-6">
+        <div className="space-y-6">
             {agentData.description && (
               <section>
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Description</h3>
@@ -154,56 +129,7 @@ export function AgentDetail({ agent, allTags: allTagsProp }: AgentDetailProps) {
               </section>
             )}
 
-          </TabsContent>
-
-          <TabsContent value="technical" className="space-y-6">
-
-            {source?.image && (
-              <section>
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Container Image</h3>
-                <div className="bg-muted p-3 rounded-md">
-                  <code className="text-xs break-all">{source.image}</code>
-                </div>
-              </section>
-            )}
-
-            <section>
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">Timestamps</h3>
-              <div className="space-y-2 text-sm">
-                {agentData.updatedAt && (
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Last Updated</span>
-                    <span className="font-mono">{formatDate(agentData.updatedAt)}</span>
-                  </div>
-                )}
-                {official?.publishedAt && (
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Published</span>
-                    <span className="font-mono">{formatDate(official.publishedAt)}</span>
-                  </div>
-                )}
-                {official?.updatedAt && (
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Registry Updated</span>
-                    <span className="font-mono">{formatDate(official.updatedAt)}</span>
-                  </div>
-                )}
-              </div>
-            </section>
-          </TabsContent>
-
-          <TabsContent value="raw">
-            <div className="rounded-lg border p-4">
-              <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
-                <Code className="h-4 w-4" />
-                Raw JSON
-              </h3>
-              <pre className="bg-muted p-3 rounded-md overflow-x-auto text-xs leading-relaxed">
-                {JSON.stringify(selectedTag, null, 2)}
-              </pre>
-            </div>
-          </TabsContent>
-        </Tabs>
+        </div>
     </div>
   )
 }
